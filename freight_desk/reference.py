@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from freight_desk.cleanup import normalize_street, normalize_zip
+from freight_desk.cleanup import normalize_zip, street_base
 from freight_desk.dates import parse_date
 from freight_desk.models import Carrier, Customer, Product, ShipTo, ZipInfo
 
@@ -69,10 +69,10 @@ class Reference:
         return list(self.ship_to.get(customer_id, []))
 
     def find_ship_to(self, customer_id: str, street: str, zip: str) -> ShipTo | None:
-        """Return the known address whose cleaned street and ZIP match these, or None."""
-        wanted = (normalize_street(street), normalize_zip(zip))
+        """Return the known address whose cleaned street (ignoring a trailing unit like "STE 4") and ZIP match these, or None."""
+        wanted = (street_base(street), normalize_zip(zip))
         for address in self.ship_to.get(customer_id, []):
-            if (normalize_street(address.street), normalize_zip(address.zip)) == wanted:
+            if (street_base(address.street), normalize_zip(address.zip)) == wanted:
                 return address
         return None
 
@@ -82,7 +82,7 @@ class Reference:
         best: ShipTo | None = None
         best_count = -1
         for address in self.ship_to.get(customer_id, []):
-            count = counts[(normalize_street(address.street), normalize_zip(address.zip))]
+            count = counts[(street_base(address.street), normalize_zip(address.zip))]
             if count > best_count:
                 best, best_count = address, count
         return best
@@ -167,7 +167,7 @@ def load_reference(folder: Path) -> Reference:
 
     lanes: Counter = Counter()
     for row in _read(folder, "order_history.csv"):
-        key = (normalize_street(row["street"]), normalize_zip(row["zip"]))
+        key = (street_base(row["street"]), normalize_zip(row["zip"]))
         ref.address_counts.setdefault(row["customer_id"], Counter())[key] += 1
         lanes[(row["carrier_id"], row["state"])] += 1
     ref.lane_counts = dict(lanes)

@@ -5,7 +5,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 from freight_desk import rules
+from pathlib import Path
+
 from freight_desk.cleanup import clean_order, similarity
+from freight_desk.intake import read_order_file
 from freight_desk.models import Failure, Fix
 from freight_desk.rules import address
 from freight_desk.rules.runner import run_order_checks
@@ -129,6 +132,43 @@ class AddressRuleTests(unittest.TestCase):
         self.assertEqual(outcome.fixes, [])
         self.assertEqual(codes(outcome.unresolved), ["ADDR_CITY_MISSPELLED"])
         self.assertEqual(order.city, "OSHKSOH")
+
+    # Controller rulings after the first review.
+
+    def test_three_problems_in_a_row_settle_cleanly(self):
+        order = make_order(customer_id="C0O1", school_name="Oak Ridge Elementry",
+                           city="OSHKSOH", street="1200 OKA ST")
+        outcome = run_order_checks(order, self.ctx)
+        self.assertEqual(
+            codes(outcome.fixes),
+            ["CUSTOMER_UNKNOWN", "ADDR_CITY_MISSPELLED", "ADDR_STREET_MISSPELLED"],
+        )
+        self.assertEqual(outcome.unresolved, [])
+        self.assertEqual((order.customer_id, order.city, order.street), ("C001", "OSHKOSH", "1200 OAK ST"))
+
+    def test_suite_on_known_street_is_not_a_failure(self):
+        order = read_order_file(Path("tests/fixtures/orders/good.csv")).orders[1]
+        clean_order(order)
+        self.assertEqual(order.customer_id, "C003")
+        outcome = run_order_checks(order, self.ctx)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(outcome.unresolved, [])
+        self.assertEqual(order.street, "2222 E WASHINGTON AVE STE 4")
+
+    def test_suite_on_a_different_house_number_is_not_matched(self):
+        order = make_order(customer_id="C003", school_name="Madison East High School",
+                           street="4100 E WASHINGTON AVE STE 4", city="MADISON", zip="53703")
+        outcome = run_order_checks(order, self.ctx)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(codes(outcome.unresolved), ["ADDR_NEW_DESTINATION"])
+        self.assertEqual(order.street, "4100 E WASHINGTON AVE STE 4")
+
+    def test_blocked_fix_gets_no_suggestion(self):
+        order = make_order(zip="54910", blocked_fixes={"ADDR_ZIP_WRONG"})
+        outcome = run_order_checks(order, self.ctx)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(codes(outcome.unresolved), ["ADDR_ZIP_WRONG"])
+        self.assertIsNone(outcome.suggestion)
 
     # Extra coverage for the design choices behind the brief's tests.
 

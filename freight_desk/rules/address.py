@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from freight_desk.cleanup import normalize_street, normalize_text, normalize_zip, similarity
+from freight_desk.cleanup import normalize_street, normalize_text, normalize_zip, similarity, street_base
 from freight_desk.models import Customer, Failure, Fix, Order, ShipTo, ZipInfo
 
 if TYPE_CHECKING:
@@ -51,7 +51,7 @@ def _describe(address: dict[str, str]) -> str:
 def _past_orders_to(ctx: Context, customer_id: str, address: ShipTo) -> int:
     """Count the customer's past orders delivered to this known address."""
     counts = ctx.ref.address_counts.get(customer_id, {})
-    return counts.get((normalize_street(address.street), normalize_zip(address.zip)), 0)
+    return counts.get((street_base(address.street), normalize_zip(address.zip)), 0)
 
 
 def _past_orders_to_zip(ctx: Context, customer_id: str, zip_code: str) -> int:
@@ -133,7 +133,7 @@ def _field_fits(order: Order, known: dict[str, str], name: str, ctx: Context) ->
     """Say whether one entered address field agrees with the same field of a known address."""
     entered = getattr(order, name)
     if name == "street":
-        return similarity(normalize_street(entered), known["street"]) >= ctx.settings.street_similarity
+        return similarity(street_base(entered), street_base(known["street"])) >= ctx.settings.street_similarity
     if name == "city":
         return similarity(entered, known["city"]) >= ctx.settings.city_similarity
     return entered == known[name]  # state and ZIP must match exactly
@@ -325,13 +325,13 @@ def _is_known_address(order: Order, ctx: Context) -> bool:
 
 
 def _street_candidates(order: Order, ctx: Context) -> list[tuple[float, ShipTo]]:
-    """Return the customer's known addresses at this ZIP whose street is close to the order's, best first."""
-    entered = normalize_street(order.street)
+    """Return the customer's known addresses at this ZIP whose street is close to the order's (units ignored), best first."""
+    entered = street_base(order.street)
     candidates = []
     for address in ctx.ref.known_addresses(order.customer_id):
         if normalize_zip(address.zip) != order.zip:
             continue
-        score = similarity(entered, normalize_street(address.street))
+        score = similarity(entered, street_base(address.street))
         if score >= ctx.settings.street_similarity:
             candidates.append((score, address))
     candidates.sort(key=lambda pair: -pair[0])

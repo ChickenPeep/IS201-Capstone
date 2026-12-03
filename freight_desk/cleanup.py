@@ -42,10 +42,36 @@ def normalize_text(s: str | None) -> str:
     return " ".join(text.split())
 
 
+def _abbreviate(text: str) -> str:
+    """Normalize text and shorten standard street words (STREET→ST, EAST→E, SUITE→STE, ...)."""
+    return " ".join(STREET_ABBREVIATIONS.get(word, word) for word in normalize_text(text).split())
+
+
 def normalize_street(s: str | None) -> str:
-    """Normalize a street and shorten standard words (STREET→ST, EAST→E, SUITE→STE, ...)."""
-    words = normalize_text(s).split()
-    return " ".join(STREET_ABBREVIATIONS.get(word, word) for word in words)
+    """Normalize a street, shorten standard words (STREET→ST, EAST→E, SUITE→STE, ...) and keep a "#4" unit marker."""
+    if not isinstance(s, str):
+        return ""
+    first, *after_hash = s.split("#")
+    words = [_abbreviate(first)]
+    for part in after_hash:
+        part = _abbreviate(part)
+        if part:
+            words.append("#" + part)
+    return " ".join(word for word in words if word)
+
+
+# Words that start a unit at the end of a street, as in "STE 4", "UNIT 2B" or "APT 3".
+UNIT_WORDS = {"STE", "SUITE", "UNIT", "RM", "APT"}
+
+
+def street_base(s: str | None) -> str:
+    """Normalize a street and drop one trailing unit ("STE 4", "UNIT 2B", "RM 101", "APT 3", "#4") so it compares with the building's street."""
+    words = normalize_street(s).split()
+    if len(words) > 2 and words[-2] in UNIT_WORDS:
+        words = words[:-2]
+    elif len(words) > 1 and words[-1].startswith("#"):
+        words = words[:-1]
+    return " ".join(words)
 
 
 def normalize_zip(s: str | None) -> str:

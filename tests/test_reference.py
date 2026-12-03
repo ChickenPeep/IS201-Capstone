@@ -48,6 +48,10 @@ class ReferenceTests(unittest.TestCase):
     def test_find_ship_to_cleans_street_and_zip(self):
         self.assertIsNotNone(self.ref.find_ship_to("C001", "1200 Oak Street.", "54901-1234"))
 
+    def test_find_ship_to_ignores_trailing_suite(self):
+        self.assertIsNotNone(self.ref.find_ship_to("C003", "2222 E WASHINGTON AVE STE 4", "53703"))
+        self.assertIsNone(self.ref.find_ship_to("C003", "4100 E WASHINGTON AVE STE 4", "53703"))
+
     def test_find_ship_to_wrong_zip_is_none(self):
         self.assertIsNone(self.ref.find_ship_to("C001", "1200 OAK ST", "54911"))
 

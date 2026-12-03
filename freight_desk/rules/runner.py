@@ -25,7 +25,7 @@ def _failures(order: Order, ctx: rules.Context) -> list[tuple[object, Failure]]:
 
 
 def run_order_checks(order: Order, ctx: rules.Context) -> CheckOutcome:
-    """Check the order, apply each proven fix and re-check, up to settings.max_passes passes."""
+    """Check the order, apply each proven fix and re-check, up to settings.max_passes passes plus a final check."""
     outcome = CheckOutcome()
     max_passes = ctx.settings.max_passes
     for _ in range(max_passes):
@@ -34,18 +34,22 @@ def run_order_checks(order: Order, ctx: rules.Context) -> CheckOutcome:
             return outcome
         applied_any = False
         for rule, failure in found:
-            fix = None if failure.code in order.blocked_fixes else rule.fix(order, failure, ctx)
+            blocked = failure.code in order.blocked_fixes
+            fix = None if blocked else rule.fix(order, failure, ctx)
             if fix is not None:
                 rules.apply_fix(order, fix)
                 outcome.fixes.append(fix)
                 applied_any = True
-            else:
-                outcome.unresolved.append(failure)
-                suggest = getattr(rule, "suggest", None)
-                if outcome.suggestion is None and suggest is not None:
-                    outcome.suggestion = suggest(order, failure, ctx)
+                continue
+            outcome.unresolved.append(failure)
+            suggest = getattr(rule, "suggest", None)
+            if outcome.suggestion is None and suggest is not None and not blocked:
+                # A fix the coordinator undid is never proposed again.
+                outcome.suggestion = suggest(order, failure, ctx)
         if outcome.unresolved or not applied_any:
             return outcome
+    if not _failures(order, ctx):
+        return outcome  # the last pass's fixes settled the order
     outcome.unresolved = [
         Failure("COULD_NOT_SETTLE", None, f"Still changing after {max_passes} passes")
     ]

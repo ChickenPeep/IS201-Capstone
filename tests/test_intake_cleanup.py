@@ -7,6 +7,7 @@ from pathlib import Path
 from freight_desk.cleanup import (
     clean_order,
     normalize_street,
+    street_base,
     normalize_text,
     normalize_zip,
     similarity,
@@ -27,6 +28,23 @@ class CleanupTests(unittest.TestCase):
             normalize_street("2222 East Washington Avenue, Suite 4"),
             "2222 E WASHINGTON AVE STE 4",
         )
+
+    def test_street_keeps_hash_unit_marker(self):
+        self.assertEqual(normalize_street("100 Main St #4"), "100 MAIN ST #4")
+        self.assertEqual(normalize_street("100 Main St # 4"), "100 MAIN ST #4")
+
+    def test_street_base_drops_one_trailing_unit(self):
+        base = "2222 E WASHINGTON AVE"
+        self.assertEqual(street_base("2222 E WASHINGTON AVE STE 4"), base)
+        self.assertEqual(street_base("2222 East Washington Avenue, Suite 4"), base)
+        self.assertEqual(street_base("2222 E Washington Ave Unit 2B"), base)
+        self.assertEqual(street_base("2222 E Washington Ave Rm 101"), base)
+        self.assertEqual(street_base("2222 E Washington Ave Apt 3"), base)
+        self.assertEqual(street_base("2222 E Washington Ave #4"), base)
+        self.assertEqual(street_base("2222 E Washington Ave Apt #4"), base)
+        self.assertEqual(street_base(base), base)
+        self.assertEqual(street_base("1200 Oak Street."), "1200 OAK ST")
+        self.assertEqual(street_base(None), "")
 
     def test_zip_normalizes_plus4_and_leading_zero(self):
         self.assertEqual(normalize_zip("54901-1234"), "54901")
