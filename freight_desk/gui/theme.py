@@ -1,9 +1,11 @@
 """The only place Freight Desk declares colors and fonts: four presets and the ttk styling built from them."""
 from __future__ import annotations
 
-import tkinter as tk
-from tkinter import font as tkfont
-from tkinter import ttk
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # tkinter is imported only where a window is styled, so the report can read colors without it
+    import tkinter as tk
+    from tkinter import ttk
 
 DEFAULT = "dispatch"
 
@@ -223,6 +225,9 @@ def font(kind: str, name: str | None = None) -> tuple:
 
 def _set_named_fonts(root: tk.Misc, family: str, size: int) -> None:
     """Point Tk's named fonts at the theme family so dialogs and plain widgets match."""
+    import tkinter as tk
+    from tkinter import font as tkfont
+
     for named in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
         try:
             current = tkfont.nametofont(named, root=root)
@@ -254,6 +259,9 @@ def _three_states(disabled: str, pressed: str, active: str) -> list:
 
 def apply(root: tk.Tk, name: str) -> ttk.Style:
     """Style the whole window from the named preset on top of ttk's clam theme and return the style."""
+    from tkinter import font as tkfont
+    from tkinter import ttk
+
     global _system_default_family
     p, c = get(name), palette(name)
     bg, surface, text, border, accent = c["bg"], c["surface"], c["text"], c["border"], c["accent"]

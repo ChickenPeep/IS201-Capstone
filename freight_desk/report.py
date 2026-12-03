@@ -1,0 +1,379 @@
+"""The end-of-day report (design §9): a summary that leads with impact, three CSVs and the outcomes chart."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")  # before seaborn, which imports pyplot; the GUI embeds the Figure on its own canvas
+
+import pandas as pd  # noqa: E402
+import seaborn as sns  # noqa: E402
+from matplotlib.figure import Figure  # noqa: E402
+
+from freight_desk.engine import CHECK_FAILED, DECLINED, FIX_UNDONE, UNPRICEABLE, reason_text  # noqa: E402
+from freight_desk.gui.theme import CHART_COLORS  # noqa: E402 - pure color helper; theme loads tkinter lazily
+from freight_desk.models import BOOKED, CANCELLED, DROPPED, HELD, NEEDS_YOU, Order  # noqa: E402
+from freight_desk.rules.address import ADDRESS_FIELDS  # noqa: E402
+from freight_desk.settings import Settings, load_settings  # noqa: E402
+from freight_desk.store import Store  # noqa: E402
+
+SETTINGS_FILE = Path(__file__).resolve().parent.parent / "data" / "reference" / "settings.json"
+
+SUMMARY_FILE = "summary.txt"
+BOOKINGS_FILE = "bookings.csv"
+NEEDS_YOU_FILE = "needs_you.csv"
+FIXES_FILE = "fixes.csv"
+CHART_FILE = "outcomes_by_failure.png"
+
+CHART_TITLE = "What went wrong today, and who handled it"
+FIXED = "Fixed automatically"
+SET_ASIDE = "Set aside for coordinator"
+CHART_DPI = 150
+TEXT_COLOR = "#1F2328"
+MUTED_COLOR = "#6B6F76"
+
+# A carrier said no and the order was rebooked with the next one (not a "Needs you" reason, so not in REASON_TEXT).
+CARRIER_DECLINED = "CARRIER_DECLINED"
+
+# Short chart labels, one per failure; the CSVs and the queue use the full reason_text line.
+SHORT_LABELS = {
+    "CUSTOMER_UNKNOWN": "Unknown customer",
+    "ADDR_MISSING_FIELD": "Address incomplete",
+    "ADDR_CITY_MISSPELLED": "City misspelled",
+    "ADDR_ZIP_WRONG": "Wrong ZIP code",
+    "ADDR_STREET_MISSPELLED": "Street misspelled",
+    "ADDR_NEW_DESTINATION": "New destination",
+    "SKU_UNKNOWN": "Unknown product",
+    "WEIGHT_MISSING": "Weight missing",
+    "PALLETS_MISSING": "Pallet count missing",
+    "WEIGHT_DECIMAL": "Misplaced decimal in weight",
+    "WEIGHT_UNITS": "Weight in kilograms",
+    "WEIGHT_PALLET_MISMATCH": "Weight and pallets disagree",
+    "TOO_BIG_FOR_LTL": "Too big for a shared truck",
+    "SHIP_DATE_MISSING": "Ship date missing",
+    "SHIP_DATE_PAST": "Ship date in the past",
+    "DUE_DATE_MISSING": "Due date missing",
+    "DATES_BACKWARDS": "Due before ship date",
+    "DUPLICATE_PO": "Duplicate PO",
+    "NO_CARRIER": "No carrier can take it",
+    "NO_CARRIER_UNDER_CAP": "No carrier under price cap",
+    "SCHOOL_CLOSED": "School closed",
+    "DEADLINE_UNREACHABLE": "Can't make the due date",
+    "COULD_NOT_SETTLE": "Fixes wouldn't settle",
+    FIX_UNDONE: "Automatic fix undone",
+    CHECK_FAILED: "Check couldn't finish",
+    UNPRICEABLE: "Can't be priced",
+    CARRIER_DECLINED: "Carrier declined",
+}
+
+BOOKINGS_COLUMNS = [
+    "order_id", "po_number", "school", "carrier_id", "ship_date", "delivery_date", "price", "benchmark",
+    "over_benchmark", "entered_price", "price_error_caught", "touched_by_coordinator", "booked_at",
+]
+NEEDS_YOU_COLUMNS = ["order_id", "po_number", "school", "due_date", "size", "reason", "evidence"]
+FIXES_COLUMNS = ["order_id", "po_number", "at", "problem", "code", "field", "before", "after", "evidence", "undone"]
+
+
+@dataclass
+class ReportSummary:
+    """The day's outcomes, as numbers the summary line and the GUI both read."""
+
+    operating_date: date | None
+    total_orders: int
+    booked: int
+    needs_you: int
+    held: int
+    cancelled: int
+    dropped: int
+    touchless: int
+    touchless_pct: float
+    fixes_by_code: dict[str, int]
+    fixes_undone: int
+    price_error_caught: float
+    cost_of_declines: float
+
+
+def short_label(code: str) -> str:
+    """Return the short plain-English chart label for a failure code, never the code itself."""
+    return SHORT_LABELS.get(code) or reason_text(code).split(":")[0]
+
+
+def _operating_date(store: Store) -> date | None:
+    """Return the day the store holds (its "day" meta, else the latest booking, fix or decision date)."""
+    saved = store.get_meta("day")
+    if saved:
+        try:
+            return date.fromisoformat(saved)
+        except ValueError:
+            pass
+    stamps = [b["booked_at"] for b in store.bookings()] + [f["at"] for f in store.fixes()]
+    stamps += [d["at"] for d in store.decisions()]
+    return max(stamps).date() if stamps else None
+
+
+def summarize(store: Store) -> ReportSummary:
+    """Count the day's outcomes from the store: statuses, touchless share, fixes and the two money lines."""
+    orders = pd.DataFrame([{"order_id": o.order_id, "status": o.status} for o in store.orders()],
+                          columns=["order_id", "status"])
+    statuses = orders["status"].value_counts()
+    touched = {d["order_id"] for d in store.decisions()}
+    booked_ids = orders.loc[orders["status"] == BOOKED, "order_id"]
+    touchless = int((~booked_ids.isin(touched)).sum())
+    dropped = int(statuses.get(DROPPED, 0))
+    counted = len(orders) - dropped
+
+    fixes = pd.DataFrame(store.fixes(), columns=["code", "undone"])
+    kept = fixes.loc[~fixes["undone"].astype(bool), "code"]
+    bookings = pd.DataFrame(store.bookings(), columns=["price", "benchmark", "entered_price"])
+    with_entered = bookings.dropna(subset=["entered_price"])
+    with_benchmark = bookings.dropna(subset=["benchmark"])
+
+    return ReportSummary(
+        operating_date=_operating_date(store),
+        total_orders=len(orders),
+        booked=int(statuses.get(BOOKED, 0)),
+        needs_you=int(statuses.get(NEEDS_YOU, 0)),
+        held=int(statuses.get(HELD, 0)),
+        cancelled=int(statuses.get(CANCELLED, 0)),
+        dropped=dropped,
+        touchless=touchless,
+        touchless_pct=touchless / counted * 100 if counted else 0.0,
+        fixes_by_code={str(code): int(n) for code, n in kept.value_counts().items()},
+        fixes_undone=int(fixes["undone"].astype(bool).sum()),
+        price_error_caught=float((with_entered["entered_price"] - with_entered["price"]).abs().sum()),
+        cost_of_declines=float((with_benchmark["price"] - with_benchmark["benchmark"]).sum()),
+    )
+
+
+def _count(n: int, one: str, many: str) -> str:
+    """Write a count with the right noun, e.g. 1 → '1 order', 3 → '3 orders'."""
+    return f"{n:,} {one if n == 1 else many}"
+
+
+def _dollars(amount: float) -> str:
+    """Write a whole-dollar amount with thousands separators, e.g. 4320.4 → '$4,320'."""
+    rounded = round(amount)
+    return f"-${-rounded:,}" if rounded < 0 else f"${rounded:,}"
+
+
+def summary_text(summary: ReportSummary) -> str:
+    """Return the one-line day summary, leading with impact (orders, untouched share, what needs you, money)."""
+    counted = summary.total_orders - summary.dropped
+    parts = [
+        _count(counted, "order", "orders"),
+        f"{summary.touchless:,} shipped with no human touch ({summary.touchless_pct:.0f}%)",
+        f"{summary.needs_you:,} {'needs' if summary.needs_you == 1 else 'need'} you",
+        f"{_dollars(summary.price_error_caught)} of price error caught",
+        f"{_dollars(summary.cost_of_declines)} cost of declines",
+        _count(summary.fixes_undone, "automatic fix undone", "automatic fixes undone"),
+    ]
+    if summary.held:
+        parts.append(f"{summary.held:,} on hold")
+    if summary.cancelled:
+        parts.append(f"{summary.cancelled:,} cancelled")
+    if summary.dropped:
+        parts.append(_count(summary.dropped, "duplicate copy dropped", "duplicate copies dropped"))
+    return " · ".join(parts)
+
+
+def _plain(value: object) -> str:
+    """Write a stored value for a CSV reader: blank, a date, a trimmed number or a one-line address."""
+    if value is None:
+        return ""
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else f"{value:.2f}".rstrip("0")
+    if isinstance(value, dict) and all(name in value for name in ADDRESS_FIELDS):
+        return f"{value['street']}, {value['city']}, {value['state']} {value['zip']}"
+    return str(value)
+
+
+def _size(order: Order) -> str:
+    """Describe an order's size in one line, e.g. '4 pallets · 2,800 lb · $3,900' (blank parts left out)."""
+    parts = []
+    if order.pallets is not None:
+        parts.append(_count(order.pallets, "pallet", "pallets"))
+    if order.weight_lb is not None:
+        parts.append(f"{order.weight_lb:,.0f} lb")
+    if order.order_value_usd is not None:
+        parts.append(_dollars(order.order_value_usd))
+    return " · ".join(parts)
+
+
+def _money_cell(amount: float | None) -> float | None:
+    """Round a dollar amount to cents for a CSV cell, keeping blanks blank."""
+    return None if amount is None or pd.isna(amount) else round(float(amount), 2)
+
+
+def bookings_frame(store: Store) -> pd.DataFrame:
+    """Return one row per booking: carrier, dates, price against the benchmark and whether a person touched it."""
+    touched = {d["order_id"] for d in store.decisions()}
+    rows = []
+    for booking in store.bookings():
+        order = store.get_order(booking["order_id"])
+        price, benchmark, entered = booking["price"], booking["benchmark"], booking["entered_price"]
+        rows.append({
+            "order_id": booking["order_id"],
+            "po_number": booking["po_number"],
+            "school": order.school_name if order else "",
+            "carrier_id": booking["carrier_id"],
+            "ship_date": booking["ship_date"].isoformat(),
+            "delivery_date": order.delivery_date.isoformat() if order and order.delivery_date else "",
+            "price": _money_cell(price),
+            "benchmark": _money_cell(benchmark),
+            "over_benchmark": _money_cell(price - benchmark) if benchmark is not None else None,
+            "entered_price": _money_cell(entered),
+            "price_error_caught": _money_cell(abs(entered - price)) if entered is not None else None,
+            "touched_by_coordinator": "yes" if booking["order_id"] in touched else "no",
+            "booked_at": booking["booked_at"].isoformat(timespec="minutes"),
+        })
+    return pd.DataFrame(rows, columns=BOOKINGS_COLUMNS)
+
+
+def needs_you_frame(store: Store) -> pd.DataFrame:
+    """Return one row per order waiting on the coordinator, soonest due first, with its reason and evidence."""
+    rows = [
+        {
+            "order_id": o.order_id,
+            "po_number": o.po_number,
+            "school": o.school_name,
+            "due_date": o.due_date.isoformat() if o.due_date else "",
+            "size": _size(o),
+            "reason": o.reason_text or reason_text(o.reason_code),
+            "evidence": " | ".join(o.evidence),
+        }
+        for o in store.orders(NEEDS_YOU)
+    ]
+    return pd.DataFrame(rows, columns=NEEDS_YOU_COLUMNS)
+
+
+def fixes_frame(store: Store) -> pd.DataFrame:
+    """Return every automatic fix with before, after, evidence and whether the coordinator undid it."""
+    rows = [
+        {
+            "order_id": f["order_id"],
+            "po_number": f["po_number"],
+            "at": f["at"].isoformat(timespec="minutes"),
+            "problem": short_label(f["code"]),
+            "code": f["code"],
+            "field": f["field"],
+            "before": _plain(f["before"]),
+            "after": _plain(f["after"]),
+            "evidence": " | ".join(f["evidence"]),
+            "undone": "yes" if f["undone"] else "no",
+        }
+        for f in store.fixes()
+    ]
+    return pd.DataFrame(rows, columns=FIXES_COLUMNS)
+
+
+def failure_counts(store: Store) -> list[dict]:
+    """Count each failure the day met as fixed automatically or set aside, as rows {problem, handled, count}.
+
+    Fixed: kept automatic fixes (a dropped identical copy is one), plus school closures and carrier declines
+    booked around with no coordinator decision. Set aside: every order sent to "Needs you", once per reason (resolved or not).
+    """
+    touched = {d["order_id"] for d in store.decisions()}
+    fixed: dict[str, int] = {}
+    set_aside: dict[str, int] = {}
+    for fix in store.fixes(include_undone=False):
+        fixed[fix["code"]] = fixed.get(fix["code"], 0) + 1
+    for order in store.orders():
+        events = store.events(order.order_id)
+        if order.status == BOOKED and order.order_id not in touched:
+            if order.requested_ship_date is not None:
+                fixed["SCHOOL_CLOSED"] = fixed.get("SCHOOL_CLOSED", 0) + 1
+            if any(e["kind"] == DECLINED for e in events):
+                fixed[CARRIER_DECLINED] = fixed.get(CARRIER_DECLINED, 0) + 1
+        reasons = {e["data"].get("reason_code") for e in events if e["kind"] == NEEDS_YOU and e["data"]}
+        for code in filter(None, reasons):
+            set_aside[code] = set_aside.get(code, 0) + 1
+
+    codes = sorted(set(fixed) | set(set_aside),
+                   key=lambda c: (-(fixed.get(c, 0) + set_aside.get(c, 0)), short_label(c)))
+    rows = []
+    for code in codes:
+        rows.append({"problem": short_label(code), "handled": FIXED, "count": fixed.get(code, 0)})
+        rows.append({"problem": short_label(code), "handled": SET_ASIDE, "count": set_aside.get(code, 0)})
+    return rows
+
+
+def _settings(settings: Settings | None) -> Settings:
+    """Return the given settings, or the ones in data/reference/settings.json."""
+    return settings if settings is not None else load_settings(SETTINGS_FILE)
+
+
+def build_chart_figure(store: Store, settings: Settings | None = None) -> Figure:
+    """Draw the outcomes chart (failure type × who handled it) as a Figure the report saves and the GUI embeds."""
+    fixed_color, set_aside_color = CHART_COLORS(_settings(settings).theme)
+    data = pd.DataFrame(failure_counts(store), columns=["problem", "handled", "count"])
+    problems = data["problem"].drop_duplicates().tolist()
+    height = max(3.2, 1.6 + 0.36 * len(problems))
+    figure = Figure(figsize=(9.5, height), dpi=CHART_DPI, facecolor="white")
+    ax = figure.add_subplot()
+    figure.suptitle(CHART_TITLE, x=0.02, ha="left", fontsize=14, fontweight="bold", color=TEXT_COLOR)
+
+    if not problems:
+        ax.set_axis_off()
+        message = ("Nothing went wrong today.\nEvery order went through without a problem." if store.orders()
+                   else "No orders yet today.")
+        ax.text(0.5, 0.5, message, ha="center", va="center", fontsize=12, color=MUTED_COLOR, transform=ax.transAxes)
+        figure.subplots_adjust(top=0.85, bottom=0.05, left=0.05, right=0.95)
+        return figure
+
+    with sns.axes_style("white"):
+        sns.barplot(
+            data=data, x="count", y="problem", hue="handled", hue_order=[FIXED, SET_ASIDE],
+            palette={FIXED: fixed_color, SET_ASIDE: set_aside_color}, orient="h", ax=ax,
+            order=problems, width=0.8, errorbar=None, saturation=1,  # exact theme colors
+        )
+    for container in ax.containers:
+        labels = [f"{bar.get_width():.0f}" if bar.get_width() > 0 else "" for bar in container]
+        ax.bar_label(container, labels=labels, padding=3, fontsize=9, color=TEXT_COLOR)
+
+    ax.set_xlabel("Orders", color=MUTED_COLOR)
+    ax.set_ylabel("")
+    ax.tick_params(axis="y", length=0, labelsize=10, labelcolor=TEXT_COLOR)
+    ax.tick_params(axis="x", labelsize=9, labelcolor=MUTED_COLOR)
+    ax.xaxis.get_major_locator().set_params(integer=True)
+    ax.set_xlim(0, max(1, int(data["count"].max())) * 1.12)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color("#C9C9C9")
+    ax.grid(axis="x", color="#EEEEEE", linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, frameon=False, fontsize=10,
+              handlelength=1.2, borderaxespad=0.3)
+    figure.tight_layout()  # makes room for the suptitle and the legend above the bars
+    return figure
+
+
+def _write_csv(frame: pd.DataFrame, path: Path) -> None:
+    """Write a DataFrame as a UTF-8 CSV with no index column."""
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        frame.to_csv(handle, index=False, lineterminator="\n")
+
+
+def build_report(store: Store, out_dir: Path, settings: Settings | None = None) -> ReportSummary:
+    """Write summary.txt, bookings.csv, needs_you.csv, fixes.csv and outcomes_by_failure.png to out_dir."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    settings = _settings(settings)
+    summary = summarize(store)
+
+    lines = [summary_text(summary)]
+    if summary.operating_date is not None:
+        lines.append(f"Operating date: {summary.operating_date.isoformat()}")
+    with open(out_dir / SUMMARY_FILE, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+    _write_csv(bookings_frame(store), out_dir / BOOKINGS_FILE)
+    _write_csv(needs_you_frame(store), out_dir / NEEDS_YOU_FILE)
+    _write_csv(fixes_frame(store), out_dir / FIXES_FILE)
+    build_chart_figure(store, settings).savefig(out_dir / CHART_FILE, dpi=CHART_DPI, facecolor="white")
+    return summary
