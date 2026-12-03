@@ -37,35 +37,37 @@ app: visual hierarchy, spacing rhythm, alignment, contrast (WCAG AA for text), c
 states, consistency between screens, and cognitive load (one decision at a time, nothing to remember from
 another screen). A screen passes at 9.
 
-| Screen | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 | Round 6 (final) |
-|---|---|---|---|---|---|---|
-| Needs you: new destination | 6.5 | 8 | 8.5 | 8.5 | 8.5 | 9 |
-| Needs you: many carriers (over the cap) | 6.5 | 8.5 | 9 | 8.5 | 9 | 9 |
-| Needs you: price tiles (school closed) | 6 | 8.5 | 9 | 9 | 8.5 | 9 |
-| Needs you: weight and pallets | 7 | 8 | 8.5 | 9 | 9 | 9 |
-| Needs you: duplicate PO | 5.5 | 8.5 | 9 | 9 | 9 | 9 |
-| Needs you: the card list | 7 | 8 | 8 | 8 | 8.5 | 9 |
-| Edit dialog with a refusal | 7 | 8.5 | 8.5 | 8.5 | 9 | 9 |
-| Over-the-cap question | 7 | 8.5 | 9 | 9 | 9 | 9 |
-| Toast | 6 | 8 | 8 | 8 | 9 | 9 |
-| Inbox problem banner | 5 | 9 | 9 | 9 | 9 | 9 |
-| Empty queue | 8 | 9 | 9 | 9 | 9 | 9 |
-| All orders: timeline and fix | 7 | 8.5 | 8.5 | 8.5 | 8.5 | 9 |
-| All orders: after Undo | 7 | 8.5 | 9 | 9 | 9 | 9 |
-| All orders: search | 7 | 7 | 8.5 | 8.5 | 8 | 9 |
-| Report (Dispatch) | 7.5 | 8.5 | 9 | 9 | 8.5 | 9 |
-| Report (Night) | 5 | 8 | 8 | 8 | 9 | 9 |
-| Report (Bus) | 7 | 7.5 | 7.5 | 7.5 | 9 | 9 |
-| Night look | 6 | 8 | 8.5 | 9 | 9 | 9 |
-| Bus look | 7 | 7.5 | 7.5 | 7.5 | 8.5 | 9 |
-| Clean look | 8.5 | 9 | 9 | 9 | 9 | 9 |
+| Screen | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 | Round 6 | Round 7 (final) |
+|---|---|---|---|---|---|---|---|
+| Needs you: new destination | 6.5 | 8 | 8.5 | 8.5 | 8.5 | 8.5 | 9 |
+| Needs you: many carriers (over the cap) | 6.5 | 8.5 | 9 | 8.5 | 9 | 9 | 9 |
+| Needs you: price tiles (school closed) | 6 | 8.5 | 9 | 9 | 8.5 | 9 | 9 |
+| Needs you: weight and pallets | 7 | 8 | 8.5 | 9 | 9 | 9 | 9 |
+| Needs you: duplicate PO | 5.5 | 8.5 | 9 | 9 | 9 | 9 | 9 |
+| Needs you: the card list | 7 | 8 | 8 | 8 | 8.5 | 9 | 9 |
+| Edit dialog with a refusal | 7 | 8.5 | 8.5 | 8.5 | 9 | 9 | 9 |
+| Over-the-cap question | 7 | 8.5 | 9 | 9 | 9 | 9 | 9 |
+| Toast | 6 | 8 | 8 | 8 | 9 | 9 | 9 |
+| Inbox problem banner | 5 | 9 | 9 | 9 | 9 | 9 | 9 |
+| Empty queue | 8 | 9 | 9 | 9 | 9 | 9 | 9 |
+| All orders: timeline and fix | 7 | 8.5 | 8.5 | 8.5 | 8.5 | 9 | 9 |
+| All orders: after Undo | 7 | 8.5 | 9 | 9 | 9 | 9 | 9 |
+| All orders: search | 7 | 7 | 8.5 | 8.5 | 8 | 9 | 9 |
+| Report (Dispatch) | 7.5 | 8.5 | 9 | 9 | 8.5 | 8.5 | 9 |
+| Report (Night) | 5 | 8 | 8 | 8 | 9 | 9 | 9 |
+| Report (Bus) | 7 | 7.5 | 7.5 | 7.5 | 9 | 9 | 9 |
+| Night look | 6 | 8 | 8.5 | 9 | 9 | 9 | 9 |
+| Bus look | 7 | 7.5 | 7.5 | 7.5 | 8.5 | 8.5 | 9 |
+| Clean look | 8.5 | 9 | 9 | 9 | 9 | 9 | 9 |
 
-Rounds 2 to 5 were re-scored after two outside reviews (rounds 5 and 6) found what an earlier, kinder read had let
+Earlier rounds were re-scored after three outside reviews (rounds 5, 6 and 7) found what an earlier, kinder read had let
 pass: a suggested address sliced through its letters at 1280 in Bus, a carrier row cut in half, a white rim
 on every chart bar in Night, a toast sitting on the Cancel button, a clipped "$40,598" in Bus, and internal
 codes still in some timeline lines. The second review caught the carrier search cutting the due date off,
 a tinted suggestion box cropped under its last line, a "Recommended" with no reason, the card list cut
-through a line, and a save toast repeating the Report screen's own "Saved to" line.
+through a line, and a save toast repeating the Report screen's own "Saved to" line. The third caught the usual
+address shown three or four times on a new destination, a lone "here" ending Bus's headline, Bus's status line
+breaking in two at 1280, and the report's last chart label sliced at the scroll edge.
 
 ## What changed in each round
 
@@ -138,6 +140,15 @@ chart block in Night.
   it ships and where this school usually receives ("…; usually 2660 Cardinal Dr, Wausau (14 past orders)").
 - Near matches read "8710 Laeshore Rd is a near-exact match for 8710 Lakeshore Rd" (no percentages, no
   stray quotes).
+
+**Round 7 (after a third outside review).**
+- A new destination states the usual address once in the evidence line; the suggestion box no longer repeats
+  it (or its past orders) in a bullet.
+- No wrapped line ends on a single word: the last two words of every wrapped line stay together.
+- The top status line stays on one line at 1280 in every look: when "handled on their own" doesn't fit it
+  becomes "on their own", and only then breaks between parts. The content column's side gutter is 24px.
+- The Report page ends between chart rows (the chart reports where its rows are), with a hairline below.
+- A carrier's recommendation reads "Recommended: best value".
 
 ## Known small things left
 

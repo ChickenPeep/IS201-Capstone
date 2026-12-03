@@ -79,6 +79,22 @@ class NewDestinationTests(unittest.TestCase):
                           "(14 past orders)"])
 
 
+class SuggestionEvidenceTests(unittest.TestCase):
+    def test_a_new_destination_box_does_not_repeat_the_usual_address(self):
+        order = make_order(reason_code="ADDR_NEW_DESTINATION",
+                           suggestion={"field": "address", "after": {"street": "2660 CARDINAL DR", "city": "WAUSAU"},
+                                       "evidence": ["customer C053's usual address is 2660 CARDINAL DR, WAUSAU, WI "
+                                                    "54401 (14 past orders)",
+                                                    "740 FAIRGROUND CT is a real address but new for this customer"]})
+        self.assertEqual(wording.suggestion_evidence(order, NAMES),
+                         ["740 Fairground Ct is a real address but new for this school"])
+
+    def test_other_suggestions_keep_all_their_evidence(self):
+        order = make_order(reason_code="ADDR_ZIP_WRONG", suggestion={"field": "zip", "after": "53705",
+                                                                     "evidence": ["ZIP table: one", "address history"]})
+        self.assertEqual(wording.suggestion_evidence(order, NAMES), ["ZIP table: one", "Address history"])
+
+
 class NearMatchTests(unittest.TestCase):
     def test_similarity_reads_without_percentages_or_stray_quotes(self):
         self.assertEqual(wording.readable("'8710 LAESHORE RD' is 97% like 8710 LAKESHORE RD and the ZIP 54449 matches",
@@ -154,7 +170,7 @@ class RecommendedNoteTests(unittest.TestCase):
 
     def test_a_recommendation_gives_its_reason(self):
         self.assertEqual(wording.recommended_note(self.options(False), {"LAKE"}),
-                         "Recommended: best on price and reliability")
+                         "Recommended: best value")
         self.assertEqual(wording.recommended_note(self.options(False, "confirm"), set()),
                          "Recommended: we never change a real address without you")
         self.assertEqual(wording.recommended_note(self.options(False, "accept_suggestion"), set()),

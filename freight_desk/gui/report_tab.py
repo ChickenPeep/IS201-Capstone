@@ -27,6 +27,22 @@ def chart_ink() -> dict:
     return ink
 
 
+def chart_rows(figure, shown_height: int) -> list[tuple[float, float]]:
+    """Return each drawn row of the chart (bar, its label and its count) as (top, bottom) pixels in the widget."""
+    renderer = figure.canvas.get_renderer()
+    scale = shown_height / max(1.0, figure.bbox.height)
+    items = [figure._suptitle] if figure._suptitle else []
+    for ax in figure.axes:
+        items += [*ax.patches, *ax.texts, *ax.get_yticklabels(), *ax.get_xticklabels()]
+        items += [ax.get_legend()] if ax.get_legend() else []
+    rows = []
+    for item in items:
+        box = item.get_window_extent(renderer)
+        if box.height > 0:
+            rows.append(((figure.bbox.height - box.y1) * scale, (figure.bbox.height - box.y0) * scale))
+    return rows
+
+
 def kpi_values(summary) -> list[tuple[str, str]]:
     """Return the five (value, label) tiles for a day summary, leading with impact."""
     counted = summary.total_orders - summary.dropped
@@ -61,8 +77,10 @@ class ReportView(tk.Frame):
         self.summary_label = label(self, "", tone="muted", wrap=True)
         self.summary_label.pack(fill="x", pady=(0, 16))
 
-        self.page = parts.ScrollFrame(self)
-        self.page.pack(fill="both", expand=True)
+        self.page = parts.ScrollFrame(self, edges=True)
+        self.page.pack(fill="x")
+        self.bind("<Configure>", lambda _e: self._fit_page(), add="+")
+        self.page.inner.bind("<Configure>", lambda _e: self._fit_page(), add="+")
         row = parts.frame(self.page.inner)
         row.pack(fill="x")
         self.tiles = []
@@ -127,6 +145,18 @@ class ReportView(tk.Frame):
         widget.configure(background=parts.colors()["surface"], highlightthickness=0, borderwidth=0)
         widget.pack(fill="x")
         self.canvas.draw()
+        widget.spans = chart_rows(figure, widget.winfo_reqheight())
+        self.after_idle(self._fit_page)
+
+    def _fit_page(self) -> None:
+        """End the scrolling page between tiles and chart rows, never through a label (a hairline marks more)."""
+        space = self.winfo_height() - self.page.winfo_y()
+        if space <= 1:
+            return
+        needed = self.page.inner.winfo_reqheight()
+        height = needed if needed <= space else parts.clean_cut(self.page.inner, space)
+        if int(self.page.canvas.cget("height")) != max(1, height):
+            self.page.canvas.configure(height=max(1, height))
 
     def show_saved(self, folder_text: str) -> None:
         """Say where the last report was saved."""

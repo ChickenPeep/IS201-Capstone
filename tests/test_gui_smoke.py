@@ -121,9 +121,55 @@ class WindowSmokeTests(unittest.TestCase):
         self.window._fit_status(260)
         lines = self.window.status_label.cget("text").split("\n")
         self.assertGreater(len(lines), 1)
-        self.assertEqual(" ".join(lines), "198 orders · 188 handled on their own · 10 need you")
+        self.assertEqual(" ".join(lines), "198 orders · 188 on their own · 10 need you")  # compact, then broken
         self.window._fit_status(2000)
         self.assertNotIn("\n", self.window.status_label.cget("text"))
+
+    def test_a_status_line_too_wide_for_one_line_first_drops_a_word(self):
+        full = "198 orders · 188 handled on their own · 10 need you"
+        compact = "198 orders · 188 on their own · 10 need you"
+        font = self.window.status_label.cget("font")
+        width = int(self.root.tk.call("font", "measure", font, compact)) + 2
+        self.window._status_text = full
+        self.window._fit_status(width)
+        self.assertEqual(self.window.status_label.cget("text"), compact)
+
+    def test_a_wrapped_line_never_leaves_one_word_alone(self):
+        self.assertEqual(parts.no_orphan("this school has never shipped here"), "this school has never shipped\u00a0here")
+        self.assertEqual(parts.no_orphan("Two words"), "Two words")
+        widget = parts.label(self.root, "New destination: this school has never shipped here", wrap=True)
+        self.assertTrue(widget.cget("text").endswith("shipped\u00a0here"))
+
+    def test_a_clean_cut_goes_between_a_drawings_rows_and_looks_past_card_backgrounds(self):
+        holder = parts.frame(self.root)
+        holder.place(x=0, y=0, width=300, height=400)
+        card = widgets.Card(holder, padding=16)
+        card.pack(fill="x")
+        chart = tk.Canvas(card.body, height=200, highlightthickness=0)
+        chart.pack(fill="x")
+        chart.spans = [(0, 20), (40, 60), (80, 100), (120, 140)]  # rows inside the drawing, like chart_rows()
+        self._pump()
+        offset = chart.winfo_rooty() - holder.winfo_rooty()
+        self.assertEqual(parts.clean_cut(holder, offset + 90, minimum=1), offset + 80)  # between rows 2 and 3
+        self.assertEqual(parts.clean_cut(holder, offset + 110, minimum=1), offset + 110)  # already between rows
+
+    def test_the_report_page_ends_between_chart_rows(self):
+        self.root.geometry("1280x800")
+        for _ in range(16):
+            self.window.demo_tick()
+        self.window.show("report")
+        self._pump(0.3)
+        report = self.window.report
+        report._draw_chart()
+        self._pump(0.3)
+        widget = report.canvas.get_tk_widget()
+        cut = int(report.page.canvas.cget("height"))
+        offset = widget.winfo_rooty() - report.page.inner.winfo_rooty()
+        self.assertTrue(widget.spans)
+        self.assertGreater(cut, offset + 200, "the chart itself stays in view, cut between its rows")
+        for top, bottom in widget.spans:
+            with self.subTest(row=(top, bottom)):
+                self.assertFalse(offset + top < cut < offset + bottom, "a chart row is sliced by the scroll edge")
 
     def test_the_empty_queue_says_so_calmly(self):
         self.window.demo_tick()
@@ -380,6 +426,21 @@ class WindowSmokeTests(unittest.TestCase):
                  if order_list.type(i) == "text"]
         due = fmt.due_short(long_name.due_date, date(2026, 7, 28))
         self.assertTrue(any(due in text for text in texts), texts)
+
+    def test_the_carrier_note_follows_the_date_and_stays_when_carriers_differ(self):
+        from freight_desk.models import BOOKED
+        for po, carrier in (("9900601", "BADG"), ("9900602", "KETL")):
+            self.desk.store.save_order(make_order(po_number=po, order_id=po, carrier_id=carrier, status=BOOKED))
+        orders = self.window.orders
+        self.window.show("orders")
+        orders.search_var.set("Freight")
+        orders._search_now()
+        self._pump()
+        self.assertEqual(orders.list.notes, {"9900601": "Badger Freight", "9900602": "Kettle Moraine Freight"})
+        texts = [orders.list.itemcget(i, "text") for i in orders.list.find_withtag("row0")
+                 if orders.list.type(i) == "text" and "Freight" in orders.list.itemcget(i, "text")]
+        due = fmt.due_short(orders.list.orders[0].due_date, self.desk.clock.today)
+        self.assertTrue(texts and texts[0].index(due) < texts[0].index("Freight"), texts)
 
     def test_saving_on_the_report_screen_shows_the_label_not_a_toast(self):
         self.window.show("report")

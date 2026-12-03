@@ -45,8 +45,15 @@ def label(parent: tk.Misc, text: str = "", kind: str = "body", tone: str = "text
     widget = tk.Label(parent, text=text, font=font, background=ground, foreground=tone_color(tone, ground),
                       anchor="w", justify="left", borderwidth=0, highlightthickness=0, padx=0, pady=0, **options)
     if wrap:
+        widget.configure(text=no_orphan(text))
         widget.bind("<Configure>", lambda e: widget.configure(wraplength=max(40, e.width)))
     return widget
+
+
+def no_orphan(text: str) -> str:
+    """Join a line's last two words with a no-break space, so wrapping never leaves one word alone (3+ words)."""
+    head, space, last = text.rpartition(" ")
+    return f"{head}\u00a0{last}" if space and len(text.split()) >= 3 else text
 
 
 def frame(parent: tk.Misc, ground: str | None = None, **options) -> tk.Frame:
@@ -262,12 +269,15 @@ def clean_cut(container: tk.Misc, limit: int, minimum: int = 48) -> int:
     base, spans, stack = container.winfo_rooty(), [], list(container.winfo_children())
     while stack:
         widget = stack.pop()
+        if getattr(widget, "backdrop", False):
+            continue
         children = widget.winfo_children()
         if children and not isinstance(widget, tk.Canvas) and not getattr(widget, "keep_whole", False):
             stack.extend(children)
             continue
         top = widget.winfo_rooty() - base
-        spans.append((top, top + widget.winfo_height()))
+        inside = getattr(widget, "spans", None)  # a drawing that knows its own rows (the chart) is cut between them
+        spans.extend([(top + a, top + b) for a, b in inside] if inside else [(top, top + widget.winfo_height())])
     cut, moved = limit, True
     while moved:  # moving the cut up can slice something taller, so repeat until nothing straddles it
         moved = False
@@ -278,7 +288,7 @@ def clean_cut(container: tk.Misc, limit: int, minimum: int = 48) -> int:
     rules = [top for top, bottom in spans if bottom - top <= 1 and cut - 2 * SPACE <= top < cut]
     if rules:
         cut = min(rules)
-    return cut if cut >= minimum else limit
+    return int(cut) if cut >= minimum else int(limit)
 
 
 def route_mousewheel(root: tk.Misc) -> None:

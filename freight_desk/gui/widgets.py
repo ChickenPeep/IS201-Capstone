@@ -29,6 +29,7 @@ class Card(tk.Frame):
         self._selected = False
         self._canvas = tk.Canvas(self, background=ground, highlightthickness=0, borderwidth=0, width=1, height=1)
         self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        self._canvas.backdrop = True  # only paints the card behind its contents (parts.clean_cut looks past it)
         self.body = tk.Frame(self, background=colors()["surface"])
         inset = max(padding, 4)
         self.body.pack(fill="both", expand=True, padx=inset, pady=inset)

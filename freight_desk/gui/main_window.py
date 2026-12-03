@@ -17,7 +17,7 @@ from freight_desk.gui.report_tab import ReportView
 FEED_MS = 1500          # one demo-feed step every 1.5 real seconds
 SIDEBAR_WIDTH = 232
 MAX_CONTENT = 1240      # the content column never grows wider than this, so lines stay readable
-GUTTER = 32
+GUTTER = 24
 VIEWS = (("queue", "Needs you"), ("orders", "All orders"), ("report", "Report"))
 
 log = logging.getLogger(__name__)
@@ -127,9 +127,15 @@ class MainWindow:
     def _fit_status(self, width: int) -> None:
         """Show the status line, breaking it only between its parts (never mid-phrase) when it is too wide."""
         font, lines = self.status_label.cget("font"), [""]
-        for part in self._status_text.split(fmt.DOT):
+        fits = lambda words: width <= 1 or int(self.root.tk.call("font", "measure", font, words)) <= width  # noqa: E731
+        compact = self._status_text.replace(" handled on their own", " on their own")
+        for words in (self._status_text, compact):  # one line if it can be, dropping a word before breaking
+            if fits(words):
+                self.status_label.configure(text=words)
+                return
+        for part in compact.split(fmt.DOT):
             joined = f"{lines[-1]}{fmt.DOT}{part}" if lines[-1] else part
-            if lines[-1] and width > 1 and int(self.root.tk.call("font", "measure", font, joined)) > width:
+            if lines[-1] and not fits(joined):
                 lines[-1] += fmt.DOT.rstrip()
                 lines.append(part)
             else:

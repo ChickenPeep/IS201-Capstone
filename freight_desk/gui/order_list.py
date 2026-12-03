@@ -38,6 +38,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
 
     ROW = 64
     PAD = 16
+    MIN_SCHOOL = 96  # the least of the school name a row keeps before it drops a search note
 
     def __init__(self, parent: tk.Misc, on_select) -> None:
         """Build the empty list; on_select(order_id) runs when the selection changes."""
@@ -165,7 +166,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         tail = f"{fmt.DOT}{due}" + (f"{fmt.DOT}{self.notes[order.order_id]}" if order.order_id in self.notes else "")
         room = width - 2 * self.PAD
         measure = lambda words: int(self.tk.call("font", "measure", caption, words))  # noqa: E731
-        if measure(tail) > room * 0.6:
+        if room - measure(tail) < self.MIN_SCHOOL:  # keep enough of the school to recognise; drop the note first
             tail = f"{fmt.DOT}{due}"
         school = elide(self, caption, order.school_name or "School name missing", room - measure(tail))
         line = school + tail

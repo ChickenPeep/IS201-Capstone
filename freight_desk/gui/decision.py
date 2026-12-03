@@ -43,7 +43,7 @@ def _ship_line(desk, order) -> str:
     return fmt.DOT.join(parts_of_line)
 
 
-def _suggestion(parent: tk.Misc, suggestion: dict, names: dict) -> None:
+def _suggestion(parent: tk.Misc, order, names: dict) -> None:
     """Show the suggested fix and its evidence in a softly tinted box."""
     c = parts.colors()
     soft = widgets.pill_colors("fixed", c["surface"])[0]
@@ -53,10 +53,9 @@ def _suggestion(parent: tk.Misc, suggestion: dict, names: dict) -> None:
     inner = parts.frame(box, ground=soft)
     inner.pack(fill="x", padx=16, pady=12)
     label(inner, "Suggested fix", kind="caption", tone="accent", bold=True).pack(fill="x")
-    label(inner, wording.readable(fmt.suggestion_text(suggestion), names), bold=True, wrap=True).pack(
+    label(inner, wording.readable(fmt.suggestion_text(order.suggestion), names), bold=True, wrap=True).pack(
         fill="x", pady=(4, 0))
-    evidence = [wording.readable(line, names) for line in suggestion.get("evidence", [])]
-    _bullets(inner, [line[:1].upper() + line[1:] for line in evidence], kind="caption", tone="muted")
+    _bullets(inner, wording.suggestion_evidence(order, names), kind="caption", tone="muted")
 
 
 def _compare(parent: tk.Misc, rows: list[tuple[str, str, str]]) -> None:
@@ -182,7 +181,7 @@ def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], t
     if rows:
         _compare(parent, rows)
     if order.suggestion:
-        _suggestion(parent, order.suggestion, names)
+        _suggestion(parent, order, names)
 
     specs = fmt.button_specs(options)
     buttons: list[widgets.Button | None] = [None] * len(specs)
