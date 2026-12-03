@@ -153,6 +153,8 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(events.count("DECLINED"), 1)
         self.assertEqual(events.count("OFFERED"), 2)
         self.assertGreaterEqual(order.price, order.benchmark)
+        first_offer = next(e for e in self.store.events("10001") if e["kind"] == "OFFERED")
+        self.assertIsInstance(first_offer["data"]["price"], float)  # the report's cost of declines reads it
 
     def test_no_alerts_for_handled_orders(self):
         engine = self.engine()

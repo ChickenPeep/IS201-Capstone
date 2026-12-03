@@ -4,7 +4,7 @@ This page is written by `tests/test_scenarios.py` every time the test suite runs
 
 Simulated operating date for every run: **2026-07-28** (the program never reads the computer's real date).
 
-**Result: 20 of 20 checks passed.**
+**Result: 21 of 21 checks passed.**
 
 | Scenario | What was tested | Expected | Actual | Result |
 |---|---|---|---|---|
@@ -12,6 +12,7 @@ Simulated operating date for every run: **2026-07-28** (the program never reads 
 | 1. Normal case: clean_day | Every clean order is booked | 40 booked | 40 booked | PASS |
 | 1. Normal case: clean_day | Nothing is set aside for the coordinator | 0 need you | 0 need you | PASS |
 | 1. Normal case: clean_day | No automatic fixes on clean orders (text clean-up only) | 0 fixes | 0 fixes | PASS |
+| 1. Normal case: clean_day | No carrier declined, so declines cost nothing | $0 cost of declines | $0 cost of declines | PASS |
 | 1. Normal case: clean_day | Answer key | every order as the key says | 40 of 40 as expected | PASS |
 | 2. Different meaningful case: summer_rush_day | Every planted failure handled as the answer key says | 66 of 66 | 66 of 66 | PASS |
 | 2. Different meaningful case: summer_rush_day | Clean orders left unchanged | 0 clean orders changed | 0 of 134 changed | PASS |
@@ -34,17 +35,17 @@ Simulated operating date for every run: **2026-07-28** (the program never reads 
 ### 1. Normal case: clean_day
 
 - Answer key: 0 of 0 planted failures handled as expected · 0 clean orders wrongly changed
-- Day summary: 40 orders · 40 shipped with no human touch (100%) · 0 need you · $0 of price error caught · $766 cost of declines · 0 automatic fixes undone
+- Day summary: 40 orders · 40 shipped with no human touch (100%) · 0 need you · $0 of price error caught · $0 cost of declines · 0 automatic fixes undone
 
 ### 2. Different meaningful case: summer_rush_day
 
 - Answer key: 66 of 66 planted failures handled as expected · 0 clean orders wrongly changed
-- Day summary: 198 orders · 188 shipped with no human touch (95%) · 10 need you · $40,598 of price error caught · $3,579 cost of declines · 0 automatic fixes undone · 2 duplicate copies dropped
+- Day summary: 198 orders · 188 shipped with no human touch (94%) · 10 need you · $40,598 of price error caught · -$30 cost of declines · 0 automatic fixes undone · 2 duplicate copies dropped
 
 ### 3. Problem cases: problem_files
 
 - Answer key: 3 of 3 planted failures handled as expected · 0 clean orders wrongly changed
-- Day summary: 7 orders · 6 shipped with no human touch (86%) · 1 needs you · $0 of price error caught · $111 cost of declines · 0 automatic fixes undone
+- Day summary: 7 orders · 6 shipped with no human touch (85%) · 1 needs you · $0 of price error caught · $0 cost of declines · 0 automatic fixes undone
 - Files rejected at intake:
   - orders_empty.csv: empty file (headers only, no orders)
   - orders_missing_column.csv: missing column(s): weight_lb

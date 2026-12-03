@@ -49,8 +49,12 @@ def hand_built_store() -> Store:
     save(store, "A4", NEEDS_YOU, pallets=4, weight_lb=2800.0, order_value_usd=3900.0)
     save(store, "A1#2", DROPPED)
     store.add_booking("A1", quote("CAR1", 500.0), 500.0, 950.0, AT)    # price error caught: 450
-    store.add_booking("A2", quote("CAR2", 330.0), 300.0, None, AT)     # cost of declines: 30
-    store.add_booking("A3", quote("CAR3", 420.0), 400.0, 380.0, AT)    # caught 40, declines 20
+    store.add_booking("A2", quote("CAR2", 330.0), 300.0, None, AT)     # declined by CAR9 at 310: cost 20
+    store.add_event("A2", AT, "PRICED", "Priced", {"benchmark": 300.0})
+    store.add_event("A2", AT, "OFFERED", "Offered to CAR9", {"carrier_id": "CAR9", "price": 310.0})
+    store.add_event("A2", AT, "DECLINED", "CAR9 declined", {"carrier_id": "CAR9"})
+    store.add_event("A2", AT, "OFFERED", "Offered to CAR2", {"carrier_id": "CAR2", "price": 330.0})
+    store.add_booking("A3", quote("CAR3", 420.0), 400.0, 380.0, AT)    # caught 40; nobody declined, so 0
     store.add_decision("A3", AT, "Coordinator", "choose_carrier", "Booked by hand")
     store.add_fix("A1", AT, Fix("WEIGHT_DECIMAL", "weight_lb", 18000.0, 1800.0, ["a", "b"]))
     store.add_fix("A1#2", AT, Fix("DUPLICATE_PO", "status", "NEW", DROPPED, ["a", "b"]))  # how the engine drops
@@ -82,7 +86,7 @@ class SummaryTests(unittest.TestCase):
 
     def test_money_lines(self):
         self.assertAlmostEqual(self.summary.price_error_caught, 490.0)
-        self.assertAlmostEqual(self.summary.cost_of_declines, 50.0)
+        self.assertAlmostEqual(self.summary.cost_of_declines, 20.0)
 
     def test_undone_fixes_are_counted_apart(self):
         self.assertEqual(self.summary.fixes_by_code, {"WEIGHT_DECIMAL": 1, "ADDR_CITY_MISSPELLED": 1, "DUPLICATE_PO": 1})
@@ -92,7 +96,7 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(
             report.summary_text(self.summary),
             "4 orders · 2 shipped with no human touch (50%) · 1 needs you · $490 of price error caught"
-            " · $50 cost of declines · 1 automatic fix undone · 1 duplicate copy dropped",
+            " · $20 cost of declines · 1 automatic fix undone · 1 duplicate copy dropped",
         )
 
     def test_summary_text_plural_and_thousands(self):
@@ -103,9 +107,23 @@ class SummaryTests(unittest.TestCase):
         )
         self.assertEqual(
             report.summary_text(s),
-            "214 orders · 205 shipped with no human touch (96%) · 3 need you · $4,320 of price error caught"
+            "214 orders · 205 shipped with no human touch (95%) · 3 need you · $4,320 of price error caught"
             " · $85 cost of declines · 0 automatic fixes undone · 2 duplicate copies dropped",
         )
+
+    def test_touchless_share_floors_and_never_shows_100_unless_every_order(self):
+        def shown(touchless: int, counted: int) -> str:
+            s = report.ReportSummary(
+                operating_date=None, total_orders=counted, booked=touchless, needs_you=counted - touchless, held=0,
+                cancelled=0, dropped=0, touchless=touchless, touchless_pct=touchless / counted * 100,
+                fixes_by_code={}, fixes_undone=0, price_error_caught=0.0, cost_of_declines=0.0,
+            )
+            return report.summary_text(s).split("(")[1].split(")")[0]
+
+        self.assertEqual(shown(199, 200), "99%")
+        self.assertEqual(shown(1999, 2000), "99%")
+        self.assertEqual(shown(200, 200), "100%")
+        self.assertEqual(shown(188, 198), "94%")  # 94.9 floors
 
     def test_empty_store(self):
         with Store(":memory:") as store:
@@ -116,6 +134,57 @@ class SummaryTests(unittest.TestCase):
     def test_operating_date_comes_from_the_day_meta(self):
         self.store.set_meta("day", "2026-07-28")
         self.assertEqual(report.summarize(self.store).operating_date, date(2026, 7, 28))
+
+
+class CostOfDeclinesTests(unittest.TestCase):
+    """Ruling 23: booked price minus the first offered carrier's price, only on orders something was declined on."""
+
+    def setUp(self):
+        self.store = Store(":memory:")
+        self.addCleanup(self.store.close)
+
+    def booked(self, order_id: str, price: float, benchmark: float) -> None:
+        save(self.store, order_id, BOOKED)
+        self.store.add_booking(order_id, quote("CARB", price), benchmark, None, AT)
+
+    def offer(self, order_id: str, carrier_id: str, price: float | None, declined: bool) -> None:
+        data = {"carrier_id": carrier_id} if price is None else {"carrier_id": carrier_id, "price": price}
+        self.store.add_event(order_id, AT, "OFFERED", f"Offered to {carrier_id}", data)
+        if declined:
+            self.store.add_event(order_id, AT, "DECLINED", f"{carrier_id} declined", {"carrier_id": carrier_id})
+
+    def cost(self) -> float:
+        return report.summarize(self.store).cost_of_declines
+
+    def test_zero_when_nothing_was_declined_even_above_the_cheapest_price(self):
+        self.booked("B1", 450.0, 400.0)  # the scorer picked a better-on-time carrier: not a decline cost
+        self.offer("B1", "CARB", 450.0, declined=False)
+        self.assertEqual(self.cost(), 0.0)
+
+    def test_booked_price_minus_the_first_carrier_offered(self):
+        self.booked("B1", 450.0, 380.0)
+        self.offer("B1", "CARX", 410.0, declined=True)
+        self.offer("B1", "CARY", 430.0, declined=True)
+        self.offer("B1", "CARB", 450.0, declined=False)
+        self.assertAlmostEqual(self.cost(), 40.0)
+
+    def test_first_offer_without_a_price_falls_back_to_the_priced_benchmark(self):
+        self.booked("B1", 450.0, 380.0)
+        self.store.add_event("B1", AT, "PRICED", "Priced", {"benchmark": 380.0})
+        self.offer("B1", "CARX", None, declined=True)  # a store written before offers carried prices
+        self.assertAlmostEqual(self.cost(), 70.0)
+
+    def test_only_the_booking_that_stands_counts(self):
+        self.booked("B1", 450.0, 400.0)
+        self.offer("B1", "CARX", 300.0, declined=True)  # an earlier round, before the booking was cancelled
+        self.store.add_event("B1", AT, "UNBOOKED", "Booking cancelled", {"carrier_id": "CARB"})
+        self.offer("B1", "CARB", 450.0, declined=False)
+        self.assertEqual(self.cost(), 0.0)
+
+    def test_unbooked_orders_with_declines_cost_nothing(self):
+        save(self.store, "B2", NEEDS_YOU)
+        self.offer("B2", "CARX", 410.0, declined=True)
+        self.assertEqual(self.cost(), 0.0)
 
 
 class FilesTests(unittest.TestCase):

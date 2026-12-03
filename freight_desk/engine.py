@@ -467,7 +467,10 @@ class Engine:
                                   "entered_price": order.entered_price})
         for carrier_id in result.declined:
             name = self._carrier_name(carrier_id)
-            self.store.add_event(order.order_id, now, OFFERED, f"Offered to {name}", {"carrier_id": carrier_id})
+            offer = {"carrier_id": carrier_id}
+            if carrier_id in result.declined_prices:
+                offer["price"] = result.declined_prices[carrier_id]
+            self.store.add_event(order.order_id, now, OFFERED, f"Offered to {name}", offer)
             self.store.add_event(order.order_id, now, DECLINED, f"{name} declined", {"carrier_id": carrier_id})
 
     def _entered_price(self, order: Order) -> float | None:

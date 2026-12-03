@@ -1,6 +1,7 @@
 """The end-of-day report (design §9): a summary that leads with impact, three CSVs and the outcomes chart."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -14,7 +15,9 @@ import seaborn as sns  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 
-from freight_desk.engine import CHECK_FAILED, DECLINED, FIX_UNDONE, UNPRICEABLE, reason_text  # noqa: E402
+from freight_desk.engine import (  # noqa: E402
+    CHECK_FAILED, DECLINED, FIX_UNDONE, OFFERED, PRICED, UNBOOKED, UNPRICEABLE, reason_text,
+)
 from freight_desk.gui.theme import CHART_COLORS  # noqa: E402 - pure color helper; theme loads tkinter lazily
 from freight_desk.models import BOOKED, CANCELLED, DROPPED, HELD, NEEDS_YOU, Order  # noqa: E402
 from freight_desk.rules.address import ADDRESS_FIELDS  # noqa: E402
@@ -80,7 +83,13 @@ FIXES_COLUMNS = ["order_id", "po_number", "at", "problem", "code", "field", "bef
 
 @dataclass
 class ReportSummary:
-    """The day's outcomes, as numbers the summary line and the GUI both read."""
+    """The day's outcomes, as numbers the summary line and the GUI both read.
+
+    price_error_caught: over bookings whose weight was fixed, the gap between the quote at the weight as
+    entered and the quote on the corrected order. A quote error caught before booking, not cash saved.
+    cost_of_declines: over bookings whose order had at least one carrier decline, the booked price minus the
+    price of the first carrier it was offered to. Zero when nothing was declined (Ruling 23).
+    """
 
     operating_date: date | None
     total_orders: int
@@ -130,7 +139,6 @@ def summarize(store: Store) -> ReportSummary:
     kept = fixes.loc[~fixes["undone"].astype(bool), "code"]
     bookings = pd.DataFrame(store.bookings(), columns=["price", "benchmark", "entered_price"])
     with_entered = bookings.dropna(subset=["entered_price"])
-    with_benchmark = bookings.dropna(subset=["benchmark"])
 
     return ReportSummary(
         operating_date=_operating_date(store),
@@ -145,8 +153,34 @@ def summarize(store: Store) -> ReportSummary:
         fixes_by_code={str(code): int(n) for code, n in kept.value_counts().items()},
         fixes_undone=int(fixes["undone"].astype(bool).sum()),
         price_error_caught=float((with_entered["entered_price"] - with_entered["price"]).abs().sum()),
-        cost_of_declines=float((with_benchmark["price"] - with_benchmark["benchmark"]).sum()),
+        cost_of_declines=float(sum(decline_cost(store, booking) for booking in store.bookings())),
     )
+
+
+def decline_cost(store: Store, booking: dict) -> float:
+    """Return what declines added to one booking: its price minus the first offered carrier's, or 0 with no decline.
+
+    Only the timeline since the booking's last cancellation counts, so an earlier, cancelled round never adds
+    to the booking that stands. The first offer's price is on its OFFERED event; a store written before offers
+    carried prices falls back to the PRICED benchmark (the cheapest eligible carrier).
+    """
+    events = store.events(booking["order_id"])
+    since = max((i for i, e in enumerate(events) if e["kind"] == UNBOOKED), default=-1) + 1
+    current = events[since:]
+    if not any(e["kind"] == DECLINED for e in current):
+        return 0.0
+    first_offer = next((e for e in current if e["kind"] == OFFERED), None)
+    first_price = (first_offer["data"] or {}).get("price") if first_offer else None
+    if first_price is None:
+        priced = next((e for e in current if e["kind"] == PRICED and (e["data"] or {}).get("benchmark") is not None),
+                      None)
+        first_price = priced["data"]["benchmark"] if priced else booking["benchmark"]
+    return 0.0 if first_price is None else float(booking["price"] - first_price)
+
+
+def touchless_share(pct: float) -> str:
+    """Write the touchless share as a whole percent, floored so it never shows 100% unless every order was."""
+    return "100%" if pct >= 100 else f"{math.floor(pct)}%"
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -165,7 +199,7 @@ def summary_text(summary: ReportSummary) -> str:
     counted = summary.total_orders - summary.dropped
     parts = [
         _count(counted, "order", "orders"),
-        f"{summary.touchless:,} shipped with no human touch ({summary.touchless_pct:.0f}%)",
+        f"{summary.touchless:,} shipped with no human touch ({touchless_share(summary.touchless_pct)})",
         f"{summary.needs_you:,} {'needs' if summary.needs_you == 1 else 'need'} you",
         f"{_dollars(summary.price_error_caught)} of price error caught",
         f"{_dollars(summary.cost_of_declines)} cost of declines",

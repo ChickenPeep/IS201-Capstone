@@ -121,6 +121,7 @@ class RoundTests(unittest.TestCase):
         self.assertNotEqual(result.quote.carrier_id, top)
         self.assertEqual(result.declined, [top])
         self.assertEqual(result.benchmark, min(q.price for q in quotes))
+        self.assertEqual(result.declined_prices, {top: next(q.price for q in quotes if q.carrier_id == top)})
 
     def test_all_under_cap_decline_goes_to_queue(self):
         capacity = MemoryCapacity()

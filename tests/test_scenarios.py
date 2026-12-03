@@ -143,6 +143,8 @@ class ThreeScenarios(ScenarioTest):
                        f"{summary.needs_you} need you", summary.needs_you == 0)
             self.check(name, "No automatic fixes on clean orders (text clean-up only)", "0 fixes",
                        f"{fixes} fixes", fixes == 0 and summary.fixes_undone == 0)
+            self.check(name, "No carrier declined, so declines cost nothing", "$0 cost of declines",
+                       f"${summary.cost_of_declines:,.0f} cost of declines", summary.cost_of_declines == 0)
             self.check(name, "Answer key", "every order as the key says",
                        f"{score.clean_total - score.clean_changed} of {score.clean_total} as expected",
                        not score.mismatches)
