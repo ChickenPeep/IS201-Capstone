@@ -285,6 +285,22 @@ class ActionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.release("10001")
 
+    def test_a_held_order_released_goes_back_into_the_flow_and_books(self):
+        engine = self.engine()
+        engine.ingest([make_order()])
+        engine.tick()
+        self.assertEqual(self.store.get_order("10001").status, BOOKED)
+        engine.hold("10001")
+        self.assertEqual(self.store.get_order("10001").status, HELD)
+        self.assertEqual(self.store.bookings(), [])
+        release = next(o for o in engine.options_for("10001") if o["action"] == "release")
+        self.assertTrue(release.get("primary"))
+        getattr(engine, release["action"])("10001", **release["args"])
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, BOOKED)
+        self.assertEqual(len(self.store.bookings()), 1)
+        self.assertEqual(self.store.decisions("10001")[-1]["action"], "release")
+
     def test_cancel_a_booked_order_gives_the_slot_back(self):
         engine = self.engine()
         engine.ingest([make_order()])

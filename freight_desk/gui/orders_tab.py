@@ -7,10 +7,10 @@ from collections import Counter
 from tkinter import ttk
 
 from freight_desk.gui import format as fmt
-from freight_desk.gui import chrome, parts, theme, widgets, wording
+from freight_desk.gui import chrome, dialogs, parts, theme, widgets, wording
 from freight_desk.gui.order_list import OrderList
 from freight_desk.gui.parts import SPACE, label
-from freight_desk.models import NEEDS_YOU
+from freight_desk.models import HELD, NEEDS_YOU
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +30,10 @@ class OrdersView(tk.Frame):
         self._detail_sig = None
         self._search_job = None
         self.message: tk.Label | None = None
+        self.gate = parts.KeyGate()  # Ruling 26: a press within 750 ms of the last action does nothing
+        self.held_options: list[dict] = []  # a held order's choices (Release, Edit, Cancel), in button order
+        self.held_buttons: list[widgets.Button] = []
+        self.held_message: tk.Label | None = None
 
         head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
         head.pack(fill="x", pady=(0, 16))
@@ -159,6 +163,7 @@ class OrdersView(tk.Frame):
         self._detail_sig = sig
         for child in self.detail.inner.winfo_children():
             child.destroy()
+        self.held_options, self.held_buttons, self.held_message = [], [], None
         if order is None:
             label(self.detail.inner, "Pick an order on the left to see everything that happened to it.",
                   tone="muted", wrap=True).pack(fill="x")
@@ -204,6 +209,66 @@ class OrdersView(tk.Frame):
             widgets.Button(box, "Decide in Needs you", kind="secondary",
                            command=lambda: self.window.show("queue", select=order.order_id)).pack(anchor="w",
                                                                                                   pady=(SPACE, 0))
+        elif order.status == HELD:
+            self._held_choices(parent, order)
+
+    # ---------------------------------------------------------------- a held order's choices
+
+    def _held_choices(self, parent: tk.Misc, order) -> None:
+        """Offer a held order's choices (Release first, then Edit and Cancel) with the queue's buttons."""
+        box = parts.frame(parent)
+        box.pack(fill="x", pady=(4, 0))
+        label(box, "On hold: the tool leaves this order alone until you release it.", tone="muted",
+              wrap=True).pack(fill="x")
+        self.held_options = self.window.desk.engine.options_for(order.order_id)
+        self.held_message = label(box, "", tone="danger", wrap=True)  # packed above the buttons only on a problem
+        flow = self.held_flow = parts.Flow(box, gap=SPACE // 2)
+        flow.pack(fill="x", pady=(SPACE, 0))
+        for index, spec in enumerate(fmt.button_specs(self.held_options)):
+            button = widgets.Button(flow, spec["option"]["label"], kind=spec["kind"],
+                                    command=lambda i=index, o=order.order_id: self.run_held_option(o, i))
+            self.held_buttons.append(flow.add(button))
+
+    def run_held_option(self, order_id: str, index: int) -> None:
+        """Run one of a held order's choices: Edit opens the edit dialog, the others act at once."""
+        if index >= len(self.held_options) or not self.gate.allow():
+            return
+        option, desk = self.held_options[index], self.window.desk
+        if option["action"] == "edit_field":
+            self.gate.hold()  # the dialog opening counts as an action
+            order = desk.store.get_order(order_id)
+            dialogs.EditField(self.window.root, fmt.po_label(order_id), order, fmt.default_edit_field(order.reason_code),
+                              on_save=lambda field, raw: self._held_edit(order_id, field, raw))
+            return
+        try:
+            after = desk.act(order_id, option)
+        except ValueError as error:
+            self._held_problem(str(error.args[0]) if error.args else fmt.FALLBACK_PROBLEM)
+            return
+        except Exception:  # noqa: BLE001 - anything unplanned: one plain line here, the details in the log
+            log.exception("Held-order option %r failed on %s", option.get("label"), order_id)
+            self._held_problem(fmt.FALLBACK_PROBLEM)
+            return
+        self._held_done(after)
+
+    def _held_edit(self, order_id: str, field: str, raw: str) -> None:
+        """Save an edited field (a ValueError goes back to the dialog), then finish like any other action."""
+        after = self.window.desk.edit(order_id, field, raw)
+        self.after_idle(lambda: self._held_done(after))
+
+    def _held_done(self, after) -> None:
+        """Confirm a held order's action with a toast and redraw the screen."""
+        self.gate.hold()
+        self.window.toast.show(*fmt.outcome_toast(after, self.window.desk.carrier_name(after.carrier_id)))
+        self._detail_sig = None
+        self.window.refresh()
+
+    def _held_problem(self, text: str) -> None:
+        """Show why a held order's action didn't happen, just above its buttons."""
+        if self.held_message is not None and self.held_message.winfo_exists():
+            parts.set_text(self.held_message, text)
+            if not self.held_message.winfo_ismapped():
+                self.held_message.pack(fill="x", pady=(SPACE, 0), before=self.held_flow)
 
     def _section(self, parent: tk.Misc, title: str, count: int | None = None) -> None:
         """Add a section heading with a rule above it."""

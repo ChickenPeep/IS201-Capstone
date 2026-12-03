@@ -221,6 +221,44 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(self.window.toast.text, "PO 9900077 is on hold")
         self.assertIs(queue.list.canvas.focus_lastfor(), queue.list.canvas)  # true whether or not the app is active
 
+    def test_a_held_order_can_be_released_from_all_orders(self):
+        order_id = self._queue_one()
+        orders = self.window.orders
+        self.window.show("orders", select=order_id)
+        self._pump()
+        self.assertEqual(orders.held_buttons, [], "an order in Needs you is decided there, not here")
+        self.desk.act(order_id, {"action": "hold"})
+        self.window.refresh()
+        self._pump()
+        self.assertEqual(orders.selected, order_id)
+        self.assertEqual([b._text for b in orders.held_buttons], ["Release", "Edit a field…", "Cancel"])
+        self.assertEqual([b.kind for b in orders.held_buttons], ["primary", "secondary", "danger"])
+        now = [100.0]
+        orders.gate.clock = lambda: now[0]
+        orders.gate.hold()  # an action just happened: a press now is ignored (Ruling 26)
+        orders.held_buttons[0].invoke()
+        self.assertEqual(self.desk.store.get_order(order_id).status, HELD)
+        now[0] += 1.0
+        orders.held_buttons[0].invoke()
+        self._pump(0.2)
+        self.assertEqual(self.desk.store.get_order(order_id).status, NEEDS_YOU)
+        self.assertEqual(self.window.toast.text, "PO 9900077 still needs you: " + fmt.reason_short(
+            self.desk.store.get_order(order_id).reason_code))
+        self.assertEqual(orders.held_buttons, [])
+
+    def test_a_refused_held_order_choice_shows_one_plain_line_above_its_buttons(self):
+        order_id = self._queue_one()
+        self.desk.act(order_id, {"action": "hold"})
+        self.window.show("orders", select=order_id)
+        self._pump()
+        orders = self.window.orders
+        with mock.patch.object(self.desk, "act", side_effect=ValueError("This order isn't on hold")):
+            orders.run_held_option(order_id, 0)
+        self._pump()
+        self.assertEqual(shown(orders.held_message.cget("text")), "This order isn't on hold")
+        self.assertTrue(orders.held_message.winfo_ismapped())
+        self.assertEqual(self.desk.store.get_order(order_id).status, HELD)
+
     def test_the_toast_never_covers_a_control(self):
         from freight_desk.gui import chrome
         self.root.geometry("1280x800")
