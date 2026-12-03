@@ -82,7 +82,7 @@ class MainWindow:
         brand = parts.frame(side)
         brand.pack(fill="x", padx=16, pady=(24, 24))
         mark = tk.Canvas(brand, width=32, height=32, background=c["surface"], highlightthickness=0, borderwidth=0)
-        mark.create_polygon(widgets.rounded_rect_points(0, 0, 32, 32, 8), fill=c["accent"])
+        mark.create_polygon(widgets.rounded_rect_points(0, 0, 32, 32, 8), fill=c["accent"], outline="")
         mark.create_text(16, 16, text="FD", fill=c["selection_text"], font=widgets.bold("caption"))
         mark.pack(side="left")
         words = parts.frame(brand)
@@ -107,20 +107,34 @@ class MainWindow:
         """Build the top bar: simulated day and time, the status line, and the four day-level buttons."""
         bar = parts.frame(self.column)
         bar.pack(fill="x", pady=(24, 24))
-        left = parts.frame(bar)
-        left.pack(side="left", fill="x", expand=True)
-        self.clock_label = label(left, "", kind="section")
-        self.clock_label.pack(anchor="w")
-        self.status_label = label(left, "", tone="muted")
-        self.status_label.pack(anchor="w", pady=(2, 0))
         buttons = parts.frame(bar)
-        buttons.pack(side="right")
+        buttons.pack(side="right", anchor="n")  # packed first, so a wide font squeezes the status line, never a button
+        left = parts.frame(bar)
+        left.pack(side="left", fill="x", expand=True, padx=(0, SPACE))
+        self.clock_label = label(left, "", kind="section")
+        self.clock_label.pack(fill="x")
+        self.status_label = label(left, "", tone="muted")
+        self.status_label.pack(fill="x", pady=(2, 0))
+        self._status_text = ""
+        left.bind("<Configure>", lambda e: self._fit_status(e.width))
         self.save_button = widgets.Button(buttons, "Save report", kind="secondary", command=self.save_report)
         self.new_day_button = widgets.Button(buttons, "Start new day", kind="secondary", command=self.new_day)
         self.feed_button = widgets.Button(buttons, "▶  Demo feed", kind="secondary", command=self.toggle_feed)
         self.import_button = widgets.Button(buttons, "Import file", kind="secondary", command=self.import_file)
         for button in (self.save_button, self.new_day_button, self.feed_button, self.import_button):
             button.pack(side="right", padx=(SPACE // 2, 0))
+
+    def _fit_status(self, width: int) -> None:
+        """Show the status line, breaking it only between its parts (never mid-phrase) when it is too wide."""
+        font, lines = self.status_label.cget("font"), [""]
+        for part in self._status_text.split(fmt.DOT):
+            joined = f"{lines[-1]}{fmt.DOT}{part}" if lines[-1] else part
+            if lines[-1] and width > 1 and int(self.root.tk.call("font", "measure", font, joined)) > width:
+                lines[-1] += fmt.DOT.rstrip()
+                lines.append(part)
+            else:
+                lines[-1] = joined
+        self.status_label.configure(text="\n".join(lines))
 
     def _fit_column(self, event) -> None:
         """Center the content column, never wider than MAX_CONTENT, with a gutter on each side."""
@@ -153,7 +167,8 @@ class MainWindow:
             return
         counts = self.desk.counts()
         self.clock_label.configure(text=fmt.day_title(self.desk.clock.now()))
-        self.status_label.configure(text=fmt.status_line(counts["total"], counts["handled"], counts["need_you"]))
+        self._status_text = fmt.status_line(counts["total"], counts["handled"], counts["need_you"])
+        self._fit_status(self.status_label.master.winfo_width())
         self.nav["queue"].set_count(counts["need_you"])
         self.day_label.configure(text=fmt.day_name_text(self.desk.day.name))
         self.who_label.configure(text=f"{fmt.short_date(self.desk.day.operating_date)} · "

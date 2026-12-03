@@ -52,7 +52,7 @@ class NavItem(tk.Canvas):
         elif self._hover:
             fill = c["hover"]
         if fill:
-            self.create_polygon(widgets.rounded_rect_points(0, 0, width, self.HEIGHT, self.RADIUS), fill=fill)
+            self.create_polygon(widgets.rounded_rect_points(0, 0, width, self.HEIGHT, self.RADIUS), fill=fill, outline="")
         background = fill or self.ground
         color = readable(c["accent"], background) if self.selected else c["text"]
         font = theme.font("body")
@@ -66,7 +66,7 @@ class NavItem(tk.Canvas):
             badge_w = max(24, text_width + 16)
             soft, strong = widgets.pill_colors("needs_you", background)
             self.create_polygon(widgets.rounded_rect_points(right - badge_w, 8, right, self.HEIGHT - 8, 12),
-                                fill=soft)
+                                fill=soft, outline="")
             self.create_text(right - badge_w / 2, self.HEIGHT / 2, text=words, fill=strong, font=badge_font)
         elif self.hint:
             self.create_text(right, self.HEIGHT / 2, text=self.hint, anchor="e",

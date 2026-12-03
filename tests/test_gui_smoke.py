@@ -116,6 +116,15 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertGreater(len(self.window.orders.list.orders), 0)
         self.assertIsNotNone(self.window.report.canvas)
 
+    def test_a_narrow_status_line_breaks_only_between_its_parts(self):
+        self.window._status_text = "198 orders · 188 handled on their own · 10 need you"
+        self.window._fit_status(260)
+        lines = self.window.status_label.cget("text").split("\n")
+        self.assertGreater(len(lines), 1)
+        self.assertEqual(" ".join(lines), "198 orders · 188 handled on their own · 10 need you")
+        self.window._fit_status(2000)
+        self.assertNotIn("\n", self.window.status_label.cget("text"))
+
     def test_the_empty_queue_says_so_calmly(self):
         self.window.demo_tick()
         self.window.show("queue")

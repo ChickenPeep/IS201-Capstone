@@ -18,7 +18,7 @@ def draw_pill(canvas: tk.Canvas, right: float, middle: float, text: str, kind: s
     height = 24
     fill, color = widgets.pill_colors(kind, ground)
     canvas.create_polygon(widgets.rounded_rect_points(right - width, middle - height / 2, right, middle + height / 2,
-                                                      height / 2), fill=fill, tags=tag)
+                                                      height / 2), fill=fill, outline="", tags=tag)
     canvas.create_text(right - width / 2, middle, text=text, fill=color, font=font, tags=tag)
     return width
 
@@ -149,7 +149,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         if chosen or index == self._hover:
             ground = theme.tint(c["accent"], 0.88, toward=c["surface"]) if chosen else c["hover"]
             self.create_polygon(widgets.rounded_rect_points(4, top + 2, width - 4, top + self.ROW - 2, 8),
-                                fill=ground, tags=tag)
+                                fill=ground, outline="", tags=tag)
         elif index:
             self.create_line(self.PAD, top, width - self.PAD, top, fill=c["border"], tags=tag)
         text, kind = fmt.status_pill(order.status)

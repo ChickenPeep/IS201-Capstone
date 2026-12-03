@@ -85,8 +85,13 @@ def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets
     if note:
         top.add(label(top, note, kind="caption", tone="accent", bold=True))
     label(body, card["price"], kind="title").pack(fill="x", pady=(4, 0))
-    if card["detail"]:
-        label(body, card["detail"], kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(4, 0))
+    if card["detail"]:  # wraps between its parts ("arrives Aug 3"), never inside one
+        detail = parts.Flow(body, gap=SPACE // 2)
+        detail.pack(fill="x", pady=(4, 0))
+        pieces = card["detail"].split(fmt.DOT)
+        for number, piece in enumerate(pieces):
+            words = piece + (fmt.DOT.rstrip() if number < len(pieces) - 1 else "")
+            detail.add(label(detail, words, kind="caption", tone="muted"))
     for flag in card["flags"]:
         label(body, flag, kind="caption", tone="danger", wrap=True).pack(fill="x", pady=(4, 0))
     return tile
