@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import time
 import tkinter as tk
 from functools import lru_cache
 
@@ -205,6 +206,7 @@ class Button(tk.Canvas):
     HINT_GAP = 12     # space between the label and the shortcut key cap
     CAP_EDGE = 12     # space between the key cap and the shape's right edge
     CAP_HEIGHT = 20   # shortcut key cap
+    KEY_DEBOUNCE_MS = 500  # a key activation this soon after the last one is a held key repeating, not a new press
 
     def __init__(self, parent: tk.Misc, text: str, kind: str = "primary", command=None,
                  shortcut: str | None = None, ground: str | None = None):
@@ -218,7 +220,8 @@ class Button(tk.Canvas):
         self._font, self._hint_font = _bold("body"), theme.font("caption")
         self._enabled, self._hover, self._pressed, self._focused = True, False, False, False
         self._flash_job = None
-        self._keys_down: set[str] = set()  # keys held now, so autorepeat can't fire the command again
+        self._last_key_ms: float | None = None  # time of the latest Space/Return/Enter press seen, fired or not
+        self.clock = time.monotonic  # seconds; used when an event carries no time, and swappable in tests
         self.fill = ""  # the shape's current fill color, kept for tests and for screens that want to match it
         self.bind("<Enter>", lambda _e: self._set_hover(True))
         self.bind("<Leave>", lambda _e: self._set_hover(False))
@@ -227,7 +230,6 @@ class Button(tk.Canvas):
         self.bind("<ButtonRelease-1>", self._on_release)
         for key in ("Return", "KP_Enter", "space"):
             self.bind(f"<KeyPress-{key}>", self._on_key)
-            self.bind(f"<KeyRelease-{key}>", lambda e: self._keys_down.discard(e.keysym))
         self.bind("<FocusIn>", lambda _e: self._set_focus(True))
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         self.bind("<Configure>", self._redraw)
@@ -277,9 +279,8 @@ class Button(tk.Canvas):
         self._redraw()
 
     def _set_focus(self, focused: bool) -> None:
-        """Record keyboard focus and repaint the focus ring; a key released elsewhere no longer counts as held."""
+        """Record keyboard focus and repaint the focus ring."""
         self._focused = focused
-        self._keys_down.clear()
         self._redraw()
 
     def _on_press(self, _event) -> None:
@@ -296,11 +297,21 @@ class Button(tk.Canvas):
         if was_pressed and inside:
             self.invoke()
 
+    def _is_repeat(self, event) -> bool:
+        """Return True when a key press comes within KEY_DEBOUNCE_MS of the previous one (a held key repeating).
+
+        Tk sends a release before every repeated press of a held key, so presses are told apart by time alone.
+        Each repeat restarts the window, so holding a key for any length of time fires the command once.
+        """
+        now = event.time if event.time else self.clock() * 1000
+        repeat = self._last_key_ms is not None and 0 <= now - self._last_key_ms < self.KEY_DEBOUNCE_MS
+        self._last_key_ms = now
+        return repeat
+
     def _on_key(self, event) -> str:
-        """Flash the pressed state and run the command once per physical press of Space, Return or keypad Enter."""
-        if not self._enabled or event.keysym in self._keys_down:
-            return "break"  # disabled, or a repeat from a key that is being held
-        self._keys_down.add(event.keysym)
+        """Flash the pressed state and run the command for a fresh press of Space, Return or keypad Enter."""
+        if self._is_repeat(event) or not self._enabled:
+            return "break"
         self._pressed = True
         self._redraw()
         if self._flash_job is not None:

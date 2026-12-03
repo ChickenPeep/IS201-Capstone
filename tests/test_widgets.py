@@ -157,22 +157,55 @@ class WidgetTests(unittest.TestCase):
         button = self._shown(widgets.Button(self.root, "Book", command=lambda: calls.append(1)))
         button.focus_force()
         self.root.update()
-        button.event_generate("<Return>")
-        button.event_generate("<space>")
+        button.event_generate("<Return>", time=1000)
+        button.event_generate("<space>", time=1700)
         self.assertEqual(calls, [1, 1])
         self.assertTrue(button.has_focus_ring)
 
-    def test_holding_a_key_fires_once_per_press(self):
-        calls = []
+    def _focused_button(self, calls):
         button = self._shown(widgets.Button(self.root, "Book", command=lambda: calls.append(1)))
         button.focus_force()
         self.root.update()
-        for _ in range(5):  # key autorepeat sends presses with no releases
-            button.event_generate("<space>")
+        return button
+
+    def test_holding_a_key_fires_once(self):
+        calls = []
+        button = self._focused_button(calls)
+        # Tk autorepeat: a release before every repeated press, about 30 ms apart, held for a second.
+        for ms in range(1000, 2000, 30):
+            button.event_generate("<KeyPress-space>", time=ms)
+            button.event_generate("<KeyRelease-space>", time=ms + 15)
         self.assertEqual(calls, [1])
-        button.event_generate("<KeyRelease-space>")
+
+    def test_two_deliberate_presses_fire_twice(self):
+        calls = []
+        button = self._focused_button(calls)
+        button.event_generate("<KeyPress-Return>", time=1000)
+        button.event_generate("<KeyRelease-Return>", time=1080)
+        button.event_generate("<KeyPress-Return>", time=1700)
+        self.assertEqual(calls, [1, 1])
+
+    def test_debounce_falls_back_to_the_clock_without_event_times(self):
+        calls, now = [], [10.0]
+        button = self._focused_button(calls)
+        button.clock = lambda: now[0]
+        for _ in range(10):  # held key, events carry no time
+            button.event_generate("<space>")
+            button.event_generate("<KeyRelease-space>")
+            now[0] += 0.03
+        self.assertEqual(calls, [1])
+        now[0] += 0.7
         button.event_generate("<space>")
         self.assertEqual(calls, [1, 1])
+
+    def test_mouse_clicks_are_not_debounced(self):
+        calls = []
+        button = self._focused_button(calls)
+        button.event_generate("<KeyPress-space>", time=1000)
+        for _ in range(2):
+            button.event_generate("<ButtonPress-1>", x=10, y=10)
+            button.event_generate("<ButtonRelease-1>", x=10, y=10)
+        self.assertEqual(calls, [1, 1, 1])
 
     def test_disabling_clears_hover(self):
         button = self._shown(widgets.Button(self.root, "Book"))
