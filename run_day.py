@@ -4,7 +4,8 @@
     python run_day.py clean_day --out somewhere  (write the run somewhere other than output/runs/)
 
 The run keeps its own database at output/runs/<day>/freight_desk.db, replaced on every run, and never
-touches the window's freight_desk.db. Exit code: 0 done, 1 no such day folder, 2 answer-key mismatches.
+touches the window's freight_desk.db. Exit code: 0 done, 1 no such day folder, 2 answer-key mismatches,
+3 can't start (Python older than 3.10, pandas or seaborn missing, or a broken settings file).
 """
 from __future__ import annotations
 
@@ -16,13 +17,22 @@ REPO_ROOT = Path(__file__).resolve().parent
 if str(REPO_ROOT) not in sys.path:  # so the script also runs from another folder
     sys.path.insert(0, str(REPO_ROOT))
 
+CANT_START = 3  # exit code: Python too old, a package missing, or the settings file can't be used
+
+# First, before anything that needs Python 3.10: an old Python ends in one plain message.
+# (This file and freight_desk/startup.py stay readable by older Pythons so the check can run.)
+from freight_desk import startup  # noqa: E402
+
+startup.stop_if(startup.python_problem(), CANT_START)
+startup.stop_if(startup.packages_problem(), CANT_START)
+
 from freight_desk.answer_check import AnswerScore, check_answers, score_line  # noqa: E402
 from freight_desk.clock import SimClock  # noqa: E402
 from freight_desk.day import DAY_FILE, DayFeed, FileResponses, load_day, read_day_orders, run_day_through  # noqa: E402
 from freight_desk.engine import Engine  # noqa: E402
 from freight_desk.reference import load_reference  # noqa: E402
 from freight_desk.report import ReportSummary, build_report, summary_text  # noqa: E402
-from freight_desk.settings import load_settings  # noqa: E402
+from freight_desk.settings import SettingsError, load_settings  # noqa: E402
 from freight_desk.store import Store  # noqa: E402
 
 SAMPLE_FOLDER = REPO_ROOT / "data" / "sample"
@@ -90,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     out_root = Path(args.out)
-    summary, score = run(folder, out_root)
+    try:
+        summary, score = run(folder, out_root)
+    except SettingsError as error:
+        print(error, file=sys.stderr)
+        return CANT_START
     run_folder = out_root / load_day(folder).name
     print(summary_text(summary))
     if score is not None:

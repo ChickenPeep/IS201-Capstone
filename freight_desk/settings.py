@@ -34,11 +34,30 @@ class Settings:
     theme: str = "dispatch"
 
 
+class SettingsError(ValueError):
+    """The settings file can't be used; the message says why in plain words."""
+
+
 def load_settings(path: Path) -> Settings:
-    """Read settings from a JSON file; missing keys keep their defaults and unknown keys raise ValueError."""
-    data = json.loads(Path(path).read_text())
+    """Read settings from a JSON file; missing keys keep their defaults.
+
+    A missing or unreadable file, broken JSON, or an unknown key raises SettingsError with a plain message."""
+    path = Path(path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise SettingsError(f"The settings file {path} is missing.") from None
+    except (OSError, UnicodeDecodeError) as error:
+        raise SettingsError(f"The settings file {path} can't be read ({error}).") from None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise SettingsError(f"The settings file {path} isn't valid JSON: line {error.lineno}, column {error.colno}: "
+                            f"{error.msg.lower()}. Fix it, or put back the copy from the project.") from None
+    if not isinstance(data, dict):
+        raise SettingsError(f"The settings file {path} should hold one {{...}} block of settings.")
     known = {f.name for f in fields(Settings)}
     unknown = sorted(set(data) - known)
     if unknown:
-        raise ValueError(f"Unknown setting(s) in {path}: {', '.join(unknown)}")
+        raise SettingsError(f"Unknown setting(s) in {path}: {', '.join(unknown)}")
     return Settings(**data)

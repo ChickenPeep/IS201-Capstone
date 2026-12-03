@@ -26,8 +26,10 @@ On the busy sample day it handles 188 of 198 orders on its own and sets 10 aside
 - **Python 3.10 or newer, with tkinter** (the window). The installer from
   [python.org](https://www.python.org/downloads/) includes tkinter on both Windows and Mac and is the
   recommended way to get Python.
-- Homebrew's Python on a Mac may come without tkinter (`brew install python-tk` adds it). Without it
-  the window won't open, but `run_day.py` (below) still runs the whole program with no window.
+- Homebrew's Python on a Mac may come without tkinter (`brew install python-tk@3.12` adds it; use your
+  Python's version number). Without it the window won't open, but `run_day.py` (below) still runs
+  the whole program with no window. A missing tkinter, a missing package or a Python that is too old
+  is reported in one plain sentence when you start the app.
 - Two packages, installed in Setup: `pandas` and `seaborn` (seaborn brings matplotlib).
 
 ## Setup
@@ -106,6 +108,10 @@ Report written to output/runs/summer_rush_day/report
 - **need you**: set aside for a decision. **price error caught**: how far off the prices would have
   been if the wrong weights had been left in. **cost of declines**: extra paid when a carrier turned a load down.
 - **Answer key**: every planted mistake ended as expected, and no clean order was changed.
+
+Exit code: 0 done, 1 no such day, 2 the answer key found a mismatch, 3 it couldn't start (Python
+older than 3.10, `pandas` or `seaborn` missing, or a broken `settings.json`); each prints one plain
+line saying why.
 
 The report folder holds `summary.txt`, `bookings.csv`, `needs_you.csv`, `fixes.csv` (every fix with
 before, after and evidence) and `outcomes_by_failure.png`. A copy is in

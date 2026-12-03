@@ -8,12 +8,14 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import run_day
 from freight_desk.day import load_day
 from freight_desk.answer_check import canon
 from freight_desk.models import BOOKED, NEEDS_YOU
 from freight_desk.report import summary_text
+from freight_desk.settings import load_settings
 from freight_desk.store import Store
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -238,6 +240,20 @@ class HeadlessRunTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out.getvalue(), "")
         self.assertIn("no_such_day", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_a_broken_settings_file_exits_3_with_one_plain_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            broken = Path(tmp) / "settings.json"
+            broken.write_text('{"price_cap_pct": 15,', encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(run_day, "load_settings", lambda _path: load_settings(broken)), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = run_day.main(["clean_day", "--out", str(Path(tmp) / "runs")])
+        self.assertEqual(code, run_day.CANT_START)
+        self.assertEqual(code, 3)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("isn't valid JSON", err.getvalue())
         self.assertNotIn("Traceback", err.getvalue())
 
     def test_main_prints_summary_and_answer_key_line(self):
