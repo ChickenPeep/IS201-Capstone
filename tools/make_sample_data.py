@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import random
 import shutil
 import sys
@@ -24,7 +25,7 @@ if str(REPO_ROOT) not in sys.path:  # so "python tools/make_sample_data.py" can 
 from freight_desk.carriers import MemoryCapacity, eligible_quotes, score_quotes  # noqa: E402
 from freight_desk.cleanup import clean_order, normalize_street, normalize_text, similarity, street_base  # noqa: E402
 from freight_desk.clock import SimClock  # noqa: E402
-from freight_desk.dates import add_business_days, is_business_day, subtract_business_days  # noqa: E402
+from freight_desk.dates import next_business_day, subtract_business_days  # noqa: E402  (cross-checks only)
 from freight_desk.day import DayFeed, FileResponses, load_day  # noqa: E402
 from freight_desk.engine import Engine  # noqa: E402
 from freight_desk.intake import REQUIRED_COLUMNS, parse_field, read_order_file  # noqa: E402
@@ -92,23 +93,31 @@ ZIP_CODES = [
 ]
 
 # One made-up word per fictional school (60 schools).
+# One invented name per fictional school (60 schools). Distinctive made-up words, never a common place
+# name that a real Wisconsin or Minnesota school is likely to carry.
 SCHOOL_WORDS = [
-    "Abbott", "Amberfield", "Aspen Hollow", "Bayview", "Birchwood", "Bluebird", "Briarwood", "Brookside",
-    "Cardinal", "Cedar Bluff", "Chestnut", "Clearwater", "Cloverleaf", "Cobblestone", "Cottonwood",
-    "Crystal Lake", "Deerfield", "Driftwood", "Eagle Point", "Elm Crossing", "Evergreen", "Fairhaven",
-    "Fernwood", "Foxglove", "Glacier Ridge", "Goldfinch", "Granite Falls", "Hawthorne", "Heron Bay",
-    "Hickory Knoll", "Hillcrest", "Juniper", "Kestrel", "Kingfisher", "Larkspur", "Lilac Valley",
-    "Linden", "Marigold", "Meadowview", "Mill Pond", "Northstar", "Oakhaven", "Orchard Park", "Osprey",
-    "Pebble Creek", "Pinecrest", "Prairie Rose", "Quarry Hill", "Red Cedar", "Riverbend", "Sandpiper",
-    "Silver Birch", "Stonegate", "Sumac", "Sunrise", "Tamarack", "Thistle", "Trillium", "Wildflower",
-    "Willow Run",
+    "Amberlowe", "Brindlewood", "Briarmoss", "Cindermoor", "Coppermill", "Dovecrest Hollow", "Driftmere",
+    "Elderquill", "Embervale", "Fennwick Glen", "Fernhollow", "Foxmire", "Glimmerbrook", "Goldenwisp",
+    "Hallowmere", "Hazelquist", "Heronmoor", "Hollyvane", "Ironbloom", "Kestrelwick", "Larkspur Ridge",
+    "Lanternfield", "Lindenmoss", "Maplethorne", "Marrowdale", "Mossbury Crossing", "Nettlecombe",
+    "Oakenshaw Point", "Orchardine", "Pebblecombe", "Pinewhistle", "Quarrymoor", "Quillfeather",
+    "Ravenbrook Glen", "Reedmarsh", "Rookwood Hollow", "Saffronwold", "Sedgewhistle", "Silverquill",
+    "Skylarke", "Sorrelwood", "Starlingvale", "Stonequist", "Tallowbrook", "Thimbleton", "Thistledown Run",
+    "Tinkerdale", "Torchwood Bend", "Umberfield", "Vespergate", "Wexmoor", "Whistlecombe", "Willowquist",
+    "Windlecombe", "Wrenhaven Glen", "Yarrowmere", "Zephyr Hollow", "Bramblequist", "Clovermere",
+    "Dunmorrow",
 ]
 SCHOOL_LEVELS = ["Elementary School", "Middle School", "High School"]
-DISTRICTS = [
-    "Fox River Unified", "Lakeland Consolidated", "North Woods Joint", "Prairie Valley Unified",
-    "Riverside Area Schools", "Three Lakes Joint", "Bluff Country Unified", "Twin Ports Consolidated",
-    "Heartland Joint", "Driftless Area Unified",
-]
+# Invented district names, by region, so a school's district fits where it is (see district_region).
+DISTRICTS = {
+    "WI-NE": ["Fenmarch Unified", "Kettlebrook Joint", "Gravenmoor Consolidated"],  # Fox Valley, Green Bay, lakeshore
+    "WI-SE": ["Ashcombe Area Schools", "Larkmere Unified"],  # Milwaukee, Madison's east, the Illinois border
+    "WI-W": ["Quillstone Joint", "Marrowbend Unified", "Tallowfield Consolidated"],  # central, western, northern
+    "MN": ["Northmere Unified", "Cindervale Joint"],
+    "IL": ["Prairiemoor Consolidated", "Oakcombe Unified"],
+    "IA": ["Corndell Joint", "Elkmere Unified"],
+    "MI": ["Copperwyn Consolidated", "Pinemere Joint"],
+}
 # Street names never use a word the clean-up abbreviates (STREET, NORTH, ...), so they stay as written.
 STREET_NAMES = [
     "MEADOWLARK", "CHESTNUT", "SYCAMORE", "HAWTHORNE", "LAKESHORE", "RIVERVIEW", "PRAIRIE", "ORCHARD",
@@ -158,7 +167,7 @@ CARRIERS = [
 
 HISTORY_START = date(2026, 4, 29)  # 90 days of history up to the day before the operating date
 HISTORY_END = date(2026, 7, 27)
-SHIP_DAYS = [d for d in (date(2026, 7, 29) + timedelta(days=n) for n in range(10)) if is_business_day(d)]
+SHIP_DAYS = [d for d in (date(2026, 7, 29) + timedelta(days=n) for n in range(10)) if d.weekday() < 5]
 
 KEY_COLUMNS = [
     "po_number", "planted", "expected_outcome", "expected_field", "expected_value", "expected_reason", "order_id",
@@ -206,10 +215,60 @@ def business_days(start: date, end: date) -> list[date]:
     """Return every Monday-to-Friday date from start to end, inclusive."""
     days, current = [], start
     while current <= end:
-        if is_business_day(current):
+        if current.weekday() < 5:
             days.append(current)
         current += timedelta(days=1)
     return days
+
+
+def weekdays_after(day: date, count: int) -> date:
+    """Return the date `count` Monday-to-Friday days after `day` (worked out here, not with the engine's code)."""
+    while count > 0:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            count -= 1
+    return day
+
+
+def weekdays_before(day: date, count: int) -> date:
+    """Return the date `count` Monday-to-Friday days before `day` (worked out here, not with the engine's code)."""
+    while count > 0:
+        day -= timedelta(days=1)
+        if day.weekday() < 5:
+            count -= 1
+    return day
+
+
+def transit_between(start: tuple[float, float], end: tuple[float, float], settings: Settings) -> int:
+    """Return transit business days between two (lat, lon) points: 1 + road miles / miles per day, rounded up."""
+    lat1, lat2 = math.radians(start[0]), math.radians(end[0])
+    a = (math.sin((lat2 - lat1) / 2) ** 2
+         + math.cos(lat1) * math.cos(lat2) * math.sin(math.radians(end[1] - start[1]) / 2) ** 2)
+    road_miles = 2 * 3958.8 * math.asin(math.sqrt(a)) * settings.road_factor  # Earth's radius in miles
+    return 1 + math.ceil(road_miles / settings.transit_miles_per_day)
+
+
+def transit_days(from_zip: str, to_zip: str, reference_folder: Path) -> int:
+    """Return transit business days between two ZIPs, read straight from the reference files."""
+    with open(Path(reference_folder) / "zip_codes.csv", newline="", encoding="utf-8") as handle:
+        points = {row["zip"]: (float(row["lat"]), float(row["lon"])) for row in csv.DictReader(handle)}
+    settings = load_settings(Path(reference_folder) / "settings.json")
+    return transit_between(points[from_zip], points[to_zip], settings)
+
+
+def tries(what: str, limit: int = 2000):
+    """Yield up to `limit` attempts; if the caller never breaks out, stop with a message naming what failed."""
+    yield from range(limit)
+    raise RuntimeError(f"Could not make {what} in {limit} tries: the reference data may not allow it")
+
+
+def district_region(state: str, lat: float, lon: float) -> str:
+    """Return the region a school's district comes from: its state, with Wisconsin split in three."""
+    if state != "WI":
+        return state
+    if lon >= -89.0:
+        return "WI-NE" if lat >= 43.6 else "WI-SE"
+    return "WI-W"
 
 
 def zip_neighbours(zip_code: str) -> list[str]:
@@ -256,13 +315,16 @@ def build_zip_rows() -> list[dict]:
 def build_customers(rng: random.Random) -> list[dict]:
     """Return one fictional school per word in SCHOOL_WORDS, each in a city from the ZIP table."""
     customers = []
+    city_district: dict[tuple[str, str], str] = {}  # every school in one city shares that city's district
     for number, word in enumerate(SCHOOL_WORDS, start=1):
-        zip_code, city, state, _lat, _lon = rng.choice(ZIP_CODES)
+        zip_code, city, state, lat, lon = rng.choice(ZIP_CODES)
+        if (city, state) not in city_district:
+            city_district[(city, state)] = rng.choice(DISTRICTS[district_region(state, lat, lon)])
         first_day = FIRST_DAY_MN if state == "MN" else rng.choice(FIRST_DAYS)
         customers.append({
             "customer_id": f"C{number:03d}",
             "school_name": f"{word} {rng.choice(SCHOOL_LEVELS)}",
-            "district": rng.choice(DISTRICTS),
+            "district": city_district[(city, state)],
             "first_day_of_school": first_day.isoformat(),
             "_city": city,  # kept only while building addresses
             "_state": state,
@@ -542,7 +604,7 @@ class SampleMaker:
             sku=sku, pallets=count, weight=weight, value=self.rng.randint(5, 90) * 100,
             ship=OPERATING_DATE, due=OPERATING_DATE,
         )
-        while True:  # pick dates until the delivery lands outside any closure and before the due date
+        for _ in tries("a workable schedule for a clean order"):  # outside any closure, before the due date
             draft.ship = self.rng.choice(SHIP_DAYS)
             draft.due = draft.ship + timedelta(days=self.rng.randint(9, 20))
             q = self.schedule(draft)
@@ -581,7 +643,7 @@ class SampleMaker:
 
     def plant_weight_decimal(self, times_ten: bool) -> Draft:
         """A weight typed with the decimal point moved one place (×10 or ÷10) on a 2-9 pallet order (Ruling 12)."""
-        while True:
+        for _ in tries("a weight_decimal plant"):
             draft = self.new_draft(pallets=(2, 9), spread=0.03)
             wrong = draft.weight * 10 if times_ten else round(draft.weight / 10)
             expected = draft.pallets * self.lb_per_pallet(draft.sku)
@@ -594,7 +656,7 @@ class SampleMaker:
 
     def plant_weight_units(self) -> Draft:
         """A weight typed in kg on a 2-9 pallet order, never one that is also a whole pallet count (Ruling 12)."""
-        while True:
+        for _ in tries("a weight_units plant"):
             draft = self.new_draft(pallets=(2, 9), spread=0.03)
             wrong = round(draft.weight * KG_PER_LB)
             expected = draft.pallets * self.lb_per_pallet(draft.sku)
@@ -616,7 +678,7 @@ class SampleMaker:
 
     def plant_pallet_mismatch(self) -> Draft:
         """The wrong pallet count typed: the weight is a whole count of a different 2-8 pallets (Ruling 11)."""
-        while True:
+        for _ in tries("a pallet_mismatch plant"):
             draft = self.new_draft(pallets=(2, 8))
             draft.weight = self.whole_pallet_weight(draft, draft.pallets)
             typed = self.rng.randint(1, 10)
@@ -629,9 +691,11 @@ class SampleMaker:
 
     def plant_pallets_missing(self) -> Draft:
         """No pallet count typed: the weight is a whole count of 2-9 pallets."""
-        draft = self.new_draft(pallets=(2, 9))
-        draft.weight = self.whole_pallet_weight(draft, draft.pallets)
-        assert self.implies_whole_pallets(draft.weight, draft.sku)
+        for _ in tries("a pallets_missing plant"):
+            draft = self.new_draft(pallets=(2, 9))
+            draft.weight = self.whole_pallet_weight(draft, draft.pallets)
+            if self.implies_whole_pallets(draft.weight, draft.sku):
+                break
         draft.typed["pallets"] = ""
         return self.expect(draft, "PALLETS_MISSING", "booked", "pallets", draft.pallets)
 
@@ -646,7 +710,7 @@ class SampleMaker:
 
     def plant_mismatch_unprovable(self) -> Draft:
         """Weight and pallets disagree and the weight is about half-way between pallet counts: set aside."""
-        while True:
+        for _ in tries("a mismatch_unprovable plant"):
             draft = self.new_draft(pallets=(2, 4))
             draft.weight = round((draft.pallets + 0.5) * self.lb_per_pallet(draft.sku))
             typed = self.rng.randint(6, 10)
@@ -673,7 +737,7 @@ class SampleMaker:
 
     def plant_city_misspelled(self) -> Draft:
         """The city typed with one letter missing; still close to the ZIP's city and not a real city."""
-        while True:
+        for _ in tries("a city_misspelled plant"):
             draft = self.new_draft(wanted=lambda c, a: len(a.city.replace(" ", "")) >= 7)
             typo = drop_one_letter(self.rng, draft.city)
             if (similarity(typo, draft.city) >= self.settings.city_similarity + 0.03
@@ -688,7 +752,7 @@ class SampleMaker:
 
     def plant_zip_wrong_fixable(self) -> Draft:
         """One ZIP digit mistyped: the typo is not a real ZIP and only the customer's own ZIP is one step from it."""
-        while True:
+        for _ in tries("a zip_wrong_fixable plant"):
             draft = self.new_draft()
             known = self.known_zips(draft.customer_id)
             typos = [
@@ -702,7 +766,7 @@ class SampleMaker:
 
     def plant_zip_wrong_unfixable(self) -> Draft:
         """A ZIP typo whose only near-miss in the ZIP table is in the right city but not one of the customer's ZIPs."""
-        while True:
+        for _ in tries("a zip_wrong_unfixable plant"):
             draft = self.new_draft()
             known = self.known_zips(draft.customer_id)
             same_city = sorted(z for z, info in self.ref.zips.items()
@@ -719,7 +783,7 @@ class SampleMaker:
 
     def plant_street_misspelled(self) -> Draft:
         """The street name typed with one letter missing, house number unchanged (Ruling 10)."""
-        while True:
+        for _ in tries("a street_misspelled plant"):
             draft = self.new_draft()
             words = draft.street.split()
             longest = max(range(len(words)), key=lambda i: (len(words[i]), -i))
@@ -765,7 +829,10 @@ class SampleMaker:
         zips = sorted(z for z, info in self.ref.zips.items() if info.state == draft.state and z not in known)
         draft.zip = self.rng.choice(zips)
         draft.city = self.ref.zips[draft.zip].city
-        house = next(h for h in (str(self.rng.randrange(100, 9900, 10)) for _ in range(100)) if h not in houses)
+        for _ in tries("an unused house number"):
+            house = str(self.rng.randrange(100, 9900, 10))
+            if house not in houses:
+                break
         draft.street = f"{house} {self.rng.choice(STREET_NAMES)} {self.rng.choice(STREET_TYPES)}"
         draft.ship = self.rng.choice(SHIP_DAYS)
         draft.due = draft.ship + timedelta(days=14)
@@ -781,38 +848,60 @@ class SampleMaker:
         """No ship date typed: the company rule ships the next business day after the operating date."""
         draft = self.new_draft(wanted=self.no_closure)
         draft.typed["ship_date"] = ""
-        return self.expect(draft, "SHIP_DATE_MISSING", "booked", "ship_date", add_business_days(OPERATING_DATE, 1))
+        return self.expect(draft, "SHIP_DATE_MISSING", "booked", "ship_date", self.next_ship_day())
+
+    def next_ship_day(self) -> date:
+        """Return the company rule's ship date for a missing one, worked out here and cross-checked with the engine."""
+        expected = weekdays_after(OPERATING_DATE, 1)
+        assert expected == next_business_day(OPERATING_DATE), "the generator and the engine disagree on dates"
+        return expected
 
     def plant_due_missing(self) -> Draft:
         """No due date typed: the company rule counts back from the school's first day."""
         draft = self.new_draft(wanted=self.no_closure)
         first_day = self.ref.customers[draft.customer_id].first_day_of_school
         draft.typed["due_date"] = ""
-        due = subtract_business_days(first_day, self.settings.due_days_before_school)
+        days = self.settings.due_days_before_school
+        due = weekdays_before(first_day, days)  # worked out here, independently of the rule
+        assert due == subtract_business_days(first_day, days), "the generator and the engine disagree on dates"
         return self.expect(draft, "DUE_DATE_MISSING", "booked", "due_date", due)
 
-    def closed_draft(self) -> tuple[Draft, Quote]:
-        """Return an order to a school with a closure, shipped so it would arrive while the school is closed."""
-        draft = self.new_draft(wanted=lambda c, a: a.closed_from is not None)
-        address = self.ref.find_ship_to(draft.customer_id, draft.street, draft.zip)
-        transit = self.schedule(draft).transit_days
-        closed = (address.closed_from, address.closed_to)
-        draft.ship = next(d for d in SHIP_DAYS if closed[0] <= add_business_days(d, transit) <= closed[1])
+    def transit(self, draft: Draft) -> int:
+        """Return the draft's transit business days from the warehouse, measured here (not with pricing.py)."""
+        warehouse = self.ref.zips[self.settings.warehouse_zip]
+        school = self.ref.zips[draft.zip]
+        return transit_between((warehouse.lat, warehouse.lon), (school.lat, school.lon), self.settings)
+
+    def closed_draft(self) -> tuple[Draft, date]:
+        """Return an order shipped so it would arrive while its school is closed, and the first day it could arrive."""
+        for _ in tries("an order that would arrive during a closure"):
+            draft = self.new_draft(wanted=lambda c, a: a.closed_from is not None)
+            address = self.ref.find_ship_to(draft.customer_id, draft.street, draft.zip)
+            transit = self.transit(draft)
+            ships = [d for d in SHIP_DAYS
+                     if address.closed_from <= weekdays_after(d, transit) <= address.closed_to]
+            if ships:
+                break
+        draft.ship = ships[0]
         draft.due = address.closed_to + timedelta(days=self.rng.randint(10, 16))
-        return draft, self.schedule(draft)
+        return draft, weekdays_after(address.closed_to, 1)
 
     def plant_school_closed_shiftable(self) -> Draft:
         """Delivery would land in a closure, but shipping later still beats the due date: booked, shipped later."""
-        draft, q = self.closed_draft()
-        assert q.workable and q.ship_date > draft.ship, "the closure should move the ship date"
-        return self.expect(draft, "SCHOOL_CLOSED", "booked", "ship_date", q.ship_date)
+        draft, reopens = self.closed_draft()
+        expected_ship = weekdays_before(reopens, self.transit(draft))  # arrive the day the school reopens
+        q = self.schedule(draft)
+        assert q.workable and q.ship_date == expected_ship, (
+            f"pricing moves the ship date to {q.ship_date}, the generator expects {expected_ship}")
+        return self.expect(draft, "SCHOOL_CLOSED", "booked", "ship_date", expected_ship)
 
     def plant_school_closed_past_due(self) -> Draft:
         """Delivery would land in a closure and the first open day is after the due date: set aside."""
-        draft, q = self.closed_draft()
-        draft.due = q.delivery_date - timedelta(days=1)  # one day too early to wait out the closure
-        while not is_business_day(draft.due) or draft.due < draft.ship:
-            draft.due += timedelta(days=1)
+        for _ in tries("a school_closed (past due) plant"):
+            draft, reopens = self.closed_draft()
+            draft.due = weekdays_before(reopens, 1)  # the last closed weekday: one day too early
+            if draft.due >= draft.ship:
+                break
         assert self.schedule(draft).problem == "SCHOOL_CLOSED"
         return self.expect(draft, "SCHOOL_CLOSED", "needs_you", reason="SCHOOL_CLOSED")
 
@@ -820,8 +909,8 @@ class SampleMaker:
         """Due the day after it ships, but transit takes longer: set aside."""
         draft = self.new_draft(wanted=self.no_closure)
         draft.ship = SHIP_DAYS[0]
-        draft.due = add_business_days(draft.ship, 1)
-        assert self.schedule(draft).problem == "DEADLINE_UNREACHABLE"
+        draft.due = weekdays_after(draft.ship, 1)
+        assert self.transit(draft) > 1 and self.schedule(draft).problem == "DEADLINE_UNREACHABLE"
         return self.expect(draft, "DEADLINE_UNREACHABLE", "needs_you", reason="DEADLINE_UNREACHABLE")
 
     def plant_dates_backwards(self) -> Draft:
@@ -843,7 +932,7 @@ class SampleMaker:
 
     def plant_declined_then_rebooked(self) -> Draft:
         """A clean order every carrier declines except one designated carrier under the cap (not the first choice)."""
-        while True:
+        for _ in tries("a declined_then_rebooked plant"):
             draft = self.new_draft()
             offered = self.under_cap_carriers(draft)
             if len(offered) >= 2:
@@ -975,12 +1064,12 @@ def make_problem_files(rng: random.Random, maker: SampleMaker, folder: Path) -> 
     weight_draft.sku, weight_draft.pallets, weight_draft.weight = "FUR-310", 4, 1200
     weight_draft.typed["weight_lb"] = "12OO"  # letter O for zero: unreadable, so treated as missing
     maker.expect(weight_draft, "WEIGHT_MISSING", "booked", "weight_lb", float(4 * maker.lb_per_pallet("FUR-310")))
-    while maker.ref.find_ship_to(date_draft.customer_id, date_draft.street, date_draft.zip).closed_from is not None:
-        replacement = maker.new_draft(wanted=maker.no_closure)
+    if maker.ref.find_ship_to(date_draft.customer_id, date_draft.street, date_draft.zip).closed_from is not None:
+        replacement = maker.new_draft(wanted=maker.no_closure)  # the ship date it gets must not hit a closure
         replacement.po, replacement.arrival = date_draft.po, date_draft.arrival
         bad_cells[3] = date_draft = replacement
     date_draft.typed["ship_date"] = "soon"
-    maker.expect(date_draft, "SHIP_DATE_MISSING", "booked", "ship_date", add_business_days(OPERATING_DATE, 1))
+    maker.expect(date_draft, "SHIP_DATE_MISSING", "booked", "ship_date", maker.next_ship_day())
     write_csv(folder / "orders_bad_cells.csv", REQUIRED_COLUMNS, [d.row() for d in bad_cells])
 
     original = maker.new_draft()
@@ -993,8 +1082,9 @@ def make_problem_files(rng: random.Random, maker: SampleMaker, folder: Path) -> 
     write_csv(folder / "orders_missing_column.csv", no_weight,
               [{c: d.row()[c] for c in no_weight} for d in missing])
     write_csv(folder / "orders_empty.csv", REQUIRED_COLUMNS, [])
+    school = rng.choice(sorted(c.school_name for c in maker.ref.customers.values()))
     (folder / "orders_notes.txt").write_text(
-        "Call Tamarack Middle School back about the extra desks.\nThis is a note, not an order file.\n",
+        f"Call {school} back about the extra desks.\nThis is a note, not an order file.\n",
         encoding="utf-8",
     )
     drafts = bad_cells + [original, copy]
@@ -1029,7 +1119,7 @@ def run_through_engine(day, reference_folder: Path, orders: list[Order]) -> Stor
     clock = SimClock(day.operating_date, day.start)
     engine = Engine(ref, settings, store, FileResponses(day.responses_file), clock)
     feed = DayFeed(orders)
-    while True:
+    for _ in tries("the end of the simulated day", 24 * 60 // settings.tick_minutes + 1):
         arrived = feed.due(clock.now())
         if arrived:
             engine.ingest(arrived)

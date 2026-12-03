@@ -17,6 +17,8 @@ DAY_FILE = "day.json"
 
 @dataclass
 class Day:
+    """One sample day: its folder, the operating date that counts as "today", and the simulated day's start and end."""
+
     name: str
     folder: Path
     operating_date: date

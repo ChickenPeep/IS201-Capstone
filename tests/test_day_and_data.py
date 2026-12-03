@@ -175,6 +175,58 @@ class ReferenceTests(unittest.TestCase):
         self.assertTrue(all(row["closed_from"] == "" or row["closed_from"] >= "2026-07-20" for row in addresses))
 
 
+class FictionTests(unittest.TestCase):
+    def test_no_school_or_district_borrows_a_real_name(self):
+        # Names a reviewer found to be real (or nearly real) Wisconsin/Minnesota schools and districts.
+        real = ["Northstar", "Willow Run", "Three Lakes", "Twin Ports"]
+        for row in read_csv(REFERENCE / "customers.csv"):
+            for name in real:
+                self.assertNotIn(name, row["school_name"])
+                self.assertNotIn(name, row["district"])
+
+    def test_districts_follow_geography(self):
+        cities = {}
+        for row in read_csv(REFERENCE / "ship_to.csv"):
+            cities.setdefault(row["customer_id"], (row["city"], row["state"]))
+        district_states, city_districts = {}, {}
+        for row in read_csv(REFERENCE / "customers.csv"):
+            city, state = cities[row["customer_id"]]
+            district_states.setdefault(row["district"], set()).add(state)
+            city_districts.setdefault((city, state), set()).add(row["district"])
+        for district, states in district_states.items():
+            self.assertEqual(len(states), 1, f"{district} spans {states}")
+        for city, districts in city_districts.items():
+            self.assertEqual(len(districts), 1, f"{city} has schools in {districts}")
+        self.assertEqual(make_sample_data.district_region("WI", 44.19, -88.46),
+                         make_sample_data.district_region("WI", 44.27, -88.39))  # Appleton
+        self.assertNotEqual(make_sample_data.district_region("WI", 44.19, -88.46),
+                            make_sample_data.district_region("MN", 46.78, -92.10))
+
+    def test_notes_file_names_a_real_customer(self):
+        note = (SAMPLE / "problem_files" / "orders_notes.txt").read_text()
+        names = [row["school_name"] for row in read_csv(REFERENCE / "customers.csv")]
+        self.assertTrue(any(name in note for name in names), note)
+
+
+class GeneratorHelperTests(unittest.TestCase):
+    def test_tries_gives_up_with_a_clear_message(self):
+        with self.assertRaises(RuntimeError) as caught:
+            for _ in make_sample_data.tries("an impossible plant", 3):
+                pass
+        self.assertIn("an impossible plant", str(caught.exception))
+        self.assertIn("3", str(caught.exception))
+
+    def test_weekday_helpers_skip_weekends(self):
+        self.assertEqual(make_sample_data.weekdays_after(date(2026, 7, 31), 1), date(2026, 8, 3))
+        self.assertEqual(make_sample_data.weekdays_after(date(2026, 7, 28), 2), date(2026, 7, 30))
+        self.assertEqual(make_sample_data.weekdays_before(date(2026, 9, 1), 3), date(2026, 8, 27))
+        self.assertEqual(make_sample_data.weekdays_before(date(2026, 8, 3), 1), date(2026, 7, 31))
+
+    def test_transit_days_measured_independently(self):
+        self.assertEqual(make_sample_data.transit_days("54956", "54956", Path("data/reference")), 1)
+        self.assertEqual(make_sample_data.transit_days("54956", "53703", Path("data/reference")), 2)
+
+
 class SampleDayTests(unittest.TestCase):
     def test_rush_day_plant_counts(self):
         key = read_csv(SAMPLE / "summer_rush_day" / "answer_key.csv")
