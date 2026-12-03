@@ -63,7 +63,7 @@ freight_desk/clock.py                  SimClock
 freight_desk/day.py                    Day, load_day, DayFeed, FileResponses
 freight_desk/report.py                 pandas summary + seaborn chart
 freight_desk/answer_check.py           compare a run to the answer key
-freight_desk/gui/{__init__,theme,main_window,queue_tab,orders_tab,report_tab}.py
+freight_desk/gui/{__init__,theme,main_window,queue_tab,orders_tab,report_tab}.py   (theme = Task 15)
 tools/make_sample_data.py              fixed-seed generator (reference + 3 days + keys)
 data/reference/*.csv, settings.json    generated reference data
 data/sample/{clean_day,summer_rush_day,problem_files}/
@@ -491,7 +491,7 @@ README.md
 **Interfaces:**
 - Produces:
   - `ReportSummary` dataclass: `operating_date, total_orders, booked, needs_you, held, cancelled, dropped, touchless_pct` (booked with no decisions ÷ (total − dropped) × 100) `, fixes_by_code: dict[str,int]` (not undone) `, fixes_undone, price_error_caught` (Σ |entered_price − price| over bookings with `entered_price`) `, cost_of_declines` (Σ price − benchmark over bookings).
-  - `build_report(store, out_dir: Path) -> ReportSummary`: uses **pandas** DataFrames from store rows. Writes `summary.txt` (`summary_text`), `bookings.csv`, `needs_you.csv` (po, school, due, size, reason, evidence joined), `fixes.csv`, and `outcomes_by_failure.png`: **seaborn** horizontal bar chart, y = failure code, hue = `Fixed automatically` / `Set aside for coordinator`, title `"What went wrong today, and who handled it"`, 150 dpi.
+  - `build_report(store, out_dir: Path) -> ReportSummary`: uses **pandas** DataFrames from store rows. Writes `summary.txt` (`summary_text`), `bookings.csv`, `needs_you.csv` (po, school, due, size, reason, evidence joined), `fixes.csv`, and `outcomes_by_failure.png`: **seaborn** horizontal bar chart, y = failure code, hue = `Fixed automatically` / `Set aside for coordinator` (palette = `theme.CHART_COLORS(settings.theme)`, Task 15 — run Task 15 before this task), title `"What went wrong today, and who handled it"`, 150 dpi.
   - `summary_text(summary) -> str`: leads with impact, e.g. `"214 orders · 205 shipped with no human touch (96%) · 3 need you · $4,320 of price error caught · $85 cost of declines · 0 automatic fixes undone"`.
 - [ ] **Step 1: Failing tests:** run a small engine scenario into a temp store → `build_report` → all 5 files exist, PNG > 10 KB, `touchless_pct` correct for a hand-built case (e.g. 3 booked, 1 via decision, 1 dropped → 2/4 = 50.0), and `summary_text` starts with the order count.
 - [ ] **Step 2–4:** fail → implement → pass.
@@ -522,27 +522,38 @@ README.md
 
 ---
 
-### Task 15: Choose the look (Gabriel's decision, run in parallel with Tasks 4–14)
+### Task 15: Theme presets (100% Python, no HTML anywhere [decided by Gabriel])
 
 **Files:**
-- Create: `docs/look/preview.html` (scratch, via the **design-tweak-preview** skill), then `freight_desk/gui/theme.py`
+- Create: `freight_desk/gui/__init__.py`, `freight_desk/gui/theme.py`
+- Modify: `freight_desk/settings.py` + `data/reference/settings.json` (add `theme="dispatch"`)
+- Test: `tests/test_theme.py`
 
 **Interfaces:**
-- Produces `theme.py` constants that Task 16 must use, with no colors or fonts declared anywhere else: `BG, SURFACE, TEXT, MUTED, ACCENT, DANGER, OK, BORDER` (hex strings), `FONT_FAMILY, FONT_SIZE, FONT_SIZE_TITLE, PAD`, and `apply(root: tk.Tk) -> ttk.Style` (configures the `clam` theme: Treeview row height, heading style, button styles `Accent.TButton` and `Danger.TButton`, notebook tabs).
-- [ ] **Step 1:** Build an HTML before/after mock of the §10 window (Needs you list, detail panel with options, All orders, Report) with live controls for colors, font and density.
-- [ ] **Step 2:** Send it to Gabriel. **Wait for his pick before Task 16's styling step.** Tasks 4–14 continue meanwhile.
-- [ ] **Step 3:** Write `theme.py` from his choice. Commit `feat: GUI theme from chosen look`.
+- Produces `theme.py`, the only place colors and fonts are declared:
+  - `PRESETS: dict[str, dict]` with exactly four keys, values `{BG, SURFACE, TEXT, MUTED, ACCENT, ON_ACCENT, DANGER, OK, BORDER, FONT_FAMILY, FONT_SIZE, PAD, ROW_HEIGHT}`:
+    - `dispatch`: `#F6F1E7 #FFFFFF #1F2328 #6B6F76 #1F4E79 #FFFFFF #B42318 #1E7B4A #D9D2C3`, Helvetica, 13, 10, 30
+    - `night`: `#0C0E13 #171A21 #ECEAE4 #9A9DA6 #F4A840 #1C1008 #FF8A7A #3DD68C #2B2F38`, Helvetica, 13, 10, 30
+    - `bus`: `#FBF6E9 #FFFDF7 #22201C #6E6658 #22201C #FFFFFF #C2410C #3F7D3A #E3D9BF`, Verdana, 12, 10, 30
+    - `clean`: `#F4F5F7 #FFFFFF #111827 #6B7280 #15803D #FFFFFF #DC2626 #15803D #E5E7EB`, Helvetica, 13, 14, 36
+  - `get(name: str) -> dict`: unknown name → the `dispatch` preset.
+  - `apply(root: tk.Tk, name: str) -> ttk.Style`: configures the `clam` theme (window bg, Treeview row height/colors/selection = ACCENT/ON_ACCENT, heading style, `Accent.TButton`, `Danger.TButton`, notebook tabs, labels, entries) and returns the style.
+  - `CHART_COLORS(name) -> tuple[str, str]` = `(ACCENT, DANGER)`, used by `report.py` so the saved chart matches the window.
+- [ ] **Step 1: Failing tests:** four presets, each with all 13 keys; every color is a valid `#RRGGBB`; `get("nope") == PRESETS["dispatch"]`; `load_settings` default `theme == "dispatch"`.
+- [ ] **Step 2–4:** fail → implement → pass. (`apply` is exercised by Task 16's smoke test.)
+- [ ] **Step 5: Commit** `feat: four theme presets`.
+- Gabriel's pick happens in Task 16: screenshots of the **real window** in each preset. Switching is a one-line `settings.json` change.
 
 ---
 
 ### Task 16: The GUI
 
 **Files:**
-- Create: `app.py`, `freight_desk/gui/__init__.py`, `main_window.py`, `queue_tab.py`, `orders_tab.py`, `report_tab.py`
+- Create: `app.py`, `main_window.py`, `queue_tab.py`, `orders_tab.py`, `report_tab.py`
 - Test: `tests/test_gui_smoke.py`
 
 **Interfaces:**
-- Consumes: Engine, Store, Day/DayFeed/SimClock, report, theme.
+- Consumes: Engine, Store, Day/DayFeed/SimClock, report, `theme.apply(root, settings.theme)` (no colors or fonts declared outside theme.py).
 - Produces `main_window.run()`, called by `app.py`. Behaviour (§8, §10):
   - On start: open `freight_desk.db` (create if missing). If it has no orders, load `settings.default_day` as the active day (clock at its start, feed ready, not running).
   - Header: `today: N orders · M handled on their own · K need you`, refreshed every poll.
@@ -554,7 +565,7 @@ README.md
   - No sounds, no popups for handled orders (§1.1).
 - [ ] **Step 1: Failing smoke test:** create `tk.Tk()` (skip the test on `tk.TclError`, meaning no display), build the main window on a temp db with `data/sample/clean_day` as the active day, run 3 demo ticks programmatically (call the tick handler directly), assert the header text shows a non-zero order count, destroy.
 - [ ] **Step 2–3:** implement → smoke test passes.
-- [ ] **Step 4: Manual QA, with evidence.** Launch `.venv/bin/python app.py`, start the demo feed on `summer_rush_day`, and let it run to the end of the day. Then: work one item of each reason type; undo one fix; search; save the report. Take screenshots of each tab into `docs/screenshots/`. Check each action did what §8 says (the order's status and timeline afterwards).
+- [ ] **Step 4: Manual QA, with evidence.** Launch `.venv/bin/python app.py`, start the demo feed on `summer_rush_day`, and let it run to the end of the day. Then: work one item of each reason type; undo one fix; search; save the report. Take screenshots of each tab into `docs/screenshots/`. Then screenshot the Needs-you tab once in **each of the four presets** (`docs/screenshots/look-<preset>.png`) and send them to Gabriel to pick; set his pick in `settings.json` (default stays `dispatch` until he answers). Check each action did what §8 says (the order's status and timeline afterwards).
 - [ ] **Step 5: Commit** `feat: Freight Desk window`.
 
 ---
