@@ -63,7 +63,7 @@ freight_desk/clock.py                  SimClock
 freight_desk/day.py                    Day, load_day, DayFeed, FileResponses
 freight_desk/report.py                 pandas summary + seaborn chart
 freight_desk/answer_check.py           compare a run to the answer key
-freight_desk/gui/{__init__,theme,main_window,queue_tab,orders_tab,report_tab}.py   (theme = Task 15)
+freight_desk/gui/{__init__,theme,widgets,main_window,queue_tab,orders_tab,report_tab}.py   (theme = Task 15, widgets = 16a)
 tools/make_sample_data.py              fixed-seed generator (reference + 3 days + keys)
 data/reference/*.csv, settings.json    generated reference data
 data/sample/{clean_day,summer_rush_day,problem_files}/
@@ -546,27 +546,44 @@ README.md
 
 ---
 
-### Task 16: The GUI
+### Task 16: The window: components, screens, and an impeccable-UX pass
 
-**Files:**
-- Create: `app.py`, `main_window.py`, `queue_tab.py`, `orders_tab.py`, `report_tab.py`
-- Test: `tests/test_gui_smoke.py`
+Gabriel's bar [decided]: **100% Python, and it must look amazing with impeccable UI/UX.** A default gray tkinter window fails this task even if every button works. Split into three reviewable parts.
 
-**Interfaces:**
-- Consumes: Engine, Store, Day/DayFeed/SimClock, report, `theme.apply(root, settings.theme)` (no colors or fonts declared outside theme.py).
-- Produces `main_window.run()`, called by `app.py`. Behaviour (§8, §10):
-  - On start: open `freight_desk.db` (create if missing). If it has no orders, load `settings.default_day` as the active day (clock at its start, feed ready, not running).
-  - Header: `today: N orders · M handled on their own · K need you`, refreshed every poll.
-  - Buttons: **Import file** (filedialog → `read_order_file` → ingest → tick; errors shown in a message box) · **Demo feed ▶/⏸** (every 2 real seconds: advance clock `tick_minutes`, ingest `feed.due`, tick) · **Start new day** (pick a folder under `data/sample/`; move the current db to `output/archive/freight_desk-<timestamp>.db`; new store, engine, clock and feed) · **Save report** (`build_report` to `output/reports/<operating_date>/`, then open that folder via `os.startfile` / `open`).
-  - **Inbox watcher:** every `inbox_poll_seconds`, read new `data/inbox/*.csv`, ingest, tick, then move the file to `data/inbox/processed/`. Errors go to the header as a red line, never a popup storm.
-  - **Needs you tab:** Treeview columns `PO, School, Due, Size` (`"4 pallets · 2,800 lb · $3,900"`) `, Reason`, sorted by due date. The detail panel shows `reason_text`, evidence lines, `receiving_hours`, and one button per `engine.options_for(po)`. "Edit a field…" opens a small dialog (field dropdown + value). Choosing a carrier over the cap asks "This is $X over the cap. Book anyway?".
-  - **All orders tab:** search box + status filter, Treeview of orders. Selecting one shows its timeline (events: time, kind, message) and fixes, each fix with an **Undo** button.
-  - **Report tab:** `summary_text` + `outcomes_by_failure.png` (tk `PhotoImage`) after Save report.
-  - No sounds, no popups for handled orders (§1.1).
-- [ ] **Step 1: Failing smoke test:** create `tk.Tk()` (skip the test on `tk.TclError`, meaning no display), build the main window on a temp db with `data/sample/clean_day` as the active day, run 3 demo ticks programmatically (call the tick handler directly), assert the header text shows a non-zero order count, destroy.
-- [ ] **Step 2–3:** implement → smoke test passes.
-- [ ] **Step 4: Manual QA, with evidence.** Launch `.venv/bin/python app.py`, start the demo feed on `summer_rush_day`, and let it run to the end of the day. Then: work one item of each reason type; undo one fix; search; save the report. Take screenshots of each tab into `docs/screenshots/`. Then screenshot the Needs-you tab once in **each of the four presets** (`docs/screenshots/look-<preset>.png`) and send them to Gabriel to pick; set his pick in `settings.json` (default stays `dispatch` until he answers). Check each action did what §8 says (the order's status and timeline afterwards).
-- [ ] **Step 5: Commit** `feat: Freight Desk window`.
+#### 16a. Component kit (`freight_desk/gui/widgets.py`)
+
+Hand-drawn on `tk.Canvas`, styled only from `theme.py`, so the app doesn't look like stock tkinter:
+- `Card(parent, padding)`: rounded-corner surface (radius 10) with a 1px border.
+- `Pill(parent, text, kind)`: rounded status chip. `kind` ∈ `booked|needs_you|held|cancelled|dropped|fixed`, each with a soft tinted background + strong text color.
+- `Button(parent, text, kind="primary"|"secondary"|"danger", command, shortcut=None)`: rounded, **hover** and **pressed** states, disabled state, keyboard-focus ring, optional shortcut hint ("1") on the right.
+- `KpiTile(parent, value, label)`: big number + muted label.
+- `Toast(root)`: `show(text, kind)`. A small non-blocking banner at the bottom-right that slides/fades in and out over ~200 ms via `after()`. Used for "Booked with Fox Valley LTL ✓" and similar. **Never a modal popup** for routine feedback.
+- Type scale from theme: `TITLE 20 bold`, `SECTION 15 bold`, `BODY 13`, `CAPTION 11 muted`. Spacing on an **8px grid**.
+- Windows: call `ctypes.windll.shcore.SetProcessDpiAwareness(1)` inside try/except so text isn't blurry. Mac Retina is native.
+- Tests (`tests/test_widgets.py`, skip on `tk.TclError`): each widget builds and destroys. Button hover/press switch the fill color. A disabled Button doesn't call `command`. Toast schedules its own removal.
+
+#### 16b. Screens (`app.py`, `main_window.py`, `queue_tab.py`, `orders_tab.py`, `report_tab.py`)
+
+- Consumes: Engine, Store, Day/DayFeed/SimClock, report, `theme.apply(root, settings.theme)`, widgets. No colors or fonts declared outside theme.py.
+- **Layout:** a left **sidebar** (Needs you · with a count badge / All orders / Report), a top bar (day + clock, one-line status `214 orders · 205 handled on their own · 3 need you`, then Import file · Demo feed ▶/⏸ · Start new day · Save report), and the content area. Min size 1100×700. It must look intentional at both **1280×800** and **1920×1080** (content max-width so lines don't stretch across a wide screen).
+- On start: open `freight_desk.db` (create if missing). If it has no orders, load `settings.default_day` as the active day (clock at its start, feed ready, not running).
+- **Needs you:** a list of order cards (not a raw grid) sorted by due date, each showing PO · school · due · **size** (`4 pallets · 2,800 lb · $3,900`) · reason as a Pill. Selecting one shows the **decision panel**: a plain-English headline (never a code like `ADDR_NEW_DESTINATION`), evidence lines, receiving hours, side-by-side priced choices, then option Buttons from `engine.options_for(po)`. The recommended option is primary, the rest secondary, Cancel danger. Number shortcuts are 1–9. "Edit a field…" opens a small styled dialog (field dropdown + value, validation message inline). Choosing a carrier over the cap asks once: "This is $X over the cap. Book anyway?". After any action: Toast, the card animates out, and the next card is selected automatically.
+- **Empty state** (nothing needs you): a calm centered message, e.g. "Nothing needs you right now. 205 of 214 orders were handled on their own today."
+- **All orders:** search box (⌘F / Ctrl+F), status filter, rows with Pills. Selecting one shows a **timeline** (time · icon-like glyph · message) and its fixes. Each fix shows before → after and evidence, with an **Undo** Button.
+- **Report:** a row of KpiTiles (touchless %, need you, price error caught, cost of declines, fixes undone), then the seaborn chart **embedded live** via matplotlib's Tk canvas (`FigureCanvasTkAgg`; matplotlib ships with seaborn), themed with `theme.CHART_COLORS`. Save report writes the files and Toasts the folder path.
+- **Inbox watcher** every `inbox_poll_seconds`: new `data/inbox/*.csv` → ingest → tick → move to `data/inbox/processed/`. File errors show as an inline dismissible banner, never a popup storm.
+- **Demo feed:** every 1.5 real seconds, advance the clock by `tick_minutes`, ingest `feed.due`, tick. New cards fade into Needs you, and the status line counts up.
+- **Keyboard:** ↑/↓ moves through lists, Enter = primary option, 1–9 = options, Esc closes dialogs, ⌘F/Ctrl+F = search.
+- **Brain-fry rule (§1.1):** no sounds, and no popups or Toasts for orders the tool handled itself. Only the count changes.
+- Smoke test (`tests/test_gui_smoke.py`, skip on `tk.TclError`): build the window on a temp db with `data/sample/clean_day`, call the demo-tick handler 3×, assert the status line shows a non-zero count, switch every view, destroy.
+
+#### 16c. UX review loop (impeccable skill + screenshots)
+
+- [ ] Launch the app, run `summer_rush_day` to the end of the day, and screenshot every view and state (Needs you with a selection, the edit dialog, a Toast, the empty state, All orders + timeline, Report) at 1280×800 and 1920×1080 into `docs/screenshots/`.
+- [ ] Critique the screenshots against the **impeccable** skill's checklist: hierarchy, spacing rhythm, alignment, contrast (WCAG AA for text), copy, empty/error states, and consistency. Score each screen /10. Fix and re-shoot until **every screen is ≥ 9/10**. Record the scores and what changed per round in `docs/screenshots/README.md`.
+- [ ] Functional QA: work one item of each reason type, undo one fix, search, save the report. Confirm each order's status and timeline afterwards match §8.
+- [ ] Screenshot the Needs-you view once in **each of the four presets** (`docs/screenshots/look-<preset>.png`) and send them to Gabriel to pick. Set his pick in `settings.json` (default `dispatch` until he answers).
+- [ ] Commit per part: `feat: component kit`, `feat: Freight Desk window`, `polish: UX review fixes`.
 
 ---
 
