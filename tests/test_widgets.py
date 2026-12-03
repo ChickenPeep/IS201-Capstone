@@ -82,6 +82,14 @@ class PillColorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             widgets.pill_colors("lost", "#FFFFFF", "dispatch")
 
+    def test_held_has_its_own_tint_apart_from_cancelled_and_dropped(self):
+        for name in theme.PRESETS:
+            ground = theme.palette(name)["surface"]
+            held = widgets.pill_colors("held", ground, name)
+            with self.subTest(name=name):
+                for other in ("cancelled", "dropped", "needs_you", "booked"):
+                    self.assertNotEqual(held[0], widgets.pill_colors(other, ground, name)[0], other)
+
 
 class WidgetTests(unittest.TestCase):
     def setUp(self):
@@ -297,20 +305,27 @@ class WidgetTests(unittest.TestCase):
         seen = []
         original = toast._place
 
-        def spy(offset, alpha):
+        def spy(offset, opacity):
             if not seen:
-                window = toast.window
-                try:
-                    opacity = float(window.attributes("-alpha"))
-                except tk.TclError:
-                    opacity = None
-                seen.append((bool(window.winfo_ismapped()), opacity))
-            original(offset, alpha)
+                seen.append((toast.window.winfo_manager(), opacity))
+            original(offset, opacity)
 
         toast._place = spy
         toast.show("Booked with Fox Valley LTL", kind="ok")
-        mapped, opacity = seen[0]
-        self.assertTrue(not mapped or opacity == 0.0, f"mapped={mapped} alpha={opacity} before the first placement")
+        manager, opacity = seen[0]
+        self.assertEqual(manager, "", "the banner is placed only once it has been drawn")
+        self.assertEqual(opacity, 0.0)
+
+    def test_toast_sits_inside_the_window_at_the_bottom_right(self):
+        drawing.REDUCED_MOTION = True
+        self.root.geometry("800x600")
+        self.root.update()
+        toast = widgets.Toast(self.root)
+        toast.show("Booked with Fox Valley LTL", kind="ok")
+        self.root.update()
+        self.assertIs(toast.window.master, self.root)
+        self.assertEqual(toast.window.winfo_x() + toast.window.winfo_width(), 800 - widgets.Toast.MARGIN)
+        self.assertEqual(toast.window.winfo_y() + toast.window.winfo_height(), 600 - widgets.Toast.MARGIN)
 
     def test_destroying_the_toast_window_mid_animation_is_quiet(self):
         errors = []
@@ -332,7 +347,7 @@ class WidgetTests(unittest.TestCase):
         toast, timer = self._toast_on_fake_timer()
         toast.show("Booked with Fox Valley LTL", kind="ok")
         self.assertTrue(toast.pending)
-        self.assertEqual(toast.window.state(), "normal")
+        self.assertEqual(toast.window.winfo_manager(), "place")
         timer.run()  # every frame of the slide in, the hold, and the slide out, without waiting on real time
         self.assertFalse(toast.pending)
         self.assertIsNone(toast.window, "the banner window is gone once it has left")
@@ -364,7 +379,7 @@ class WidgetTests(unittest.TestCase):
         drawing.REDUCED_MOTION = True
         toast = widgets.Toast(self.root)
         toast.show("Saved", kind="ok")
-        self.assertEqual(toast.window.state(), "normal")
+        self.assertEqual(toast.window.winfo_manager(), "place")
         self.assertTrue(toast.pending)
 
 
