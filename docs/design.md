@@ -184,6 +184,12 @@ every sample order would look "past due" on the grader's machine and the answer 
    *Different meaningful scenario.*
 3. **`problem_files`**: deliberately broken inputs: a missing column, a non-numeric weight, an empty
    file, a non-CSV file, a duplicate PO with different contents. *Problem scenario.*
+   - **File-level problems** (missing column, empty, not a CSV, unreadable) reject the whole file with a
+     clear message.
+   - **Cell-level problems** (a weight like "12OO", an unreadable date) don't reject the file. That value
+     is treated as missing, its raw text is kept for the timeline, and the normal rules take over
+     (e.g. `WEIGHT_MISSING` → estimated from pallets) [Claude's call: one bad cell shouldn't hold up
+     a whole file of good orders].
 
 ## 7. The recovery loop
 
