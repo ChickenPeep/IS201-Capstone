@@ -1,0 +1,150 @@
+"""The All-orders list: every order as a row (PO, status pill, school and due date) drawn on one canvas.
+
+One canvas keeps a full day's 200+ orders fast to redraw while the demo feed runs.
+"""
+from __future__ import annotations
+
+import tkinter as tk
+
+from freight_desk.gui import format as fmt
+from freight_desk.gui import parts, theme, widgets
+
+
+def draw_pill(canvas: tk.Canvas, right: float, middle: float, text: str, kind: str, ground: str) -> float:
+    """Draw a status pill ending at x=right, centered on middle; return its width."""
+    font = widgets._bold("caption")
+    width = int(canvas.tk.call("font", "measure", font, text)) + 2 * widgets.Pill.PAD_X
+    height = 24
+    fill, color = widgets.pill_colors(kind, ground)
+    canvas.create_polygon(widgets.rounded_rect_points(right - width, middle - height / 2, right, middle + height / 2,
+                                                      height / 2), fill=fill)
+    canvas.create_text(right - width / 2, middle, text=text, fill=color, font=font)
+    return width
+
+
+def elide(canvas: tk.Canvas, font: tuple, text: str, width: int) -> str:
+    """Shorten text with '…' so it fits width pixels in font."""
+    measure = lambda words: int(canvas.tk.call("font", "measure", font, words))  # noqa: E731
+    if measure(text) <= width:
+        return text
+    while text and measure(text + "…") > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+class OrderList(tk.Canvas, parts.ScrollTarget):
+    """A scrolling list of order rows with hover, a selected row, click to select and ↑/↓ to move."""
+
+    ROW = 64
+    PAD = 16
+
+    def __init__(self, parent: tk.Misc, on_select) -> None:
+        """Build the empty list; on_select(order_id) runs when the selection changes."""
+        c = parts.colors()
+        super().__init__(parent, background=c["surface"], highlightthickness=0, borderwidth=0, takefocus=1,
+                         width=1, height=1)
+        self.on_select = on_select
+        self.orders: list = []
+        self.today = None
+        self.selected: str | None = None
+        self._hover: int | None = None
+        self.bind("<Configure>", lambda _e: self.redraw())
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<Leave>", lambda _e: self._set_hover(None))
+        self.bind("<Button-1>", self._on_click)
+
+    def set_orders(self, orders: list, today) -> None:
+        """Show these orders (keeping the selection when it is still in the list)."""
+        self.orders, self.today = list(orders), today
+        self.redraw()
+
+    def index_of(self, order_id: str | None) -> int | None:
+        """Return the row number of an order, or None."""
+        return next((i for i, o in enumerate(self.orders) if o.order_id == order_id), None)
+
+    def select(self, order_id: str | None, notify: bool = True) -> None:
+        """Select an order's row, scroll it into view and (by default) tell the screen."""
+        self.selected = order_id
+        index = self.index_of(order_id)
+        if index is not None:
+            self._scroll_to(index)
+        self.redraw()
+        if notify:
+            self.on_select(order_id)
+
+    def move(self, step: int) -> None:
+        """Select the row above (step -1) or below (step +1)."""
+        if not self.orders:
+            return
+        index = self.index_of(self.selected)
+        index = 0 if index is None else max(0, min(len(self.orders) - 1, index + step))
+        self.select(self.orders[index].order_id)
+
+    def scroll(self, units: int) -> None:
+        """Scroll by mouse-wheel steps."""
+        if len(self.orders) * self.ROW > self.winfo_height():
+            self.yview_scroll(units, "units")
+
+    def _scroll_to(self, index: int) -> None:
+        """Scroll so a row is fully visible."""
+        total = max(1, len(self.orders) * self.ROW)
+        top, bottom = index * self.ROW, (index + 1) * self.ROW
+        view_top, view_bottom = (fraction * total for fraction in self.yview())
+        if top < view_top:
+            self.yview_moveto(top / total)
+        elif bottom > view_bottom:
+            self.yview_moveto((bottom - (view_bottom - view_top)) / total)
+
+    def _row_at(self, y: int) -> int | None:
+        """Return the row under a window y position, or None."""
+        index = int(self.canvasy(y) // self.ROW)
+        return index if 0 <= index < len(self.orders) else None
+
+    def _on_motion(self, event) -> None:
+        """Follow the pointer for the hover look."""
+        self._set_hover(self._row_at(event.y))
+
+    def _set_hover(self, index: int | None) -> None:
+        """Record which row is hovered and repaint when it changes."""
+        if index != self._hover:
+            self._hover = index
+            self.redraw()
+
+    def _on_click(self, event) -> None:
+        """Select the clicked row and take the keyboard."""
+        self.focus_set()
+        index = self._row_at(event.y)
+        if index is not None:
+            self.select(self.orders[index].order_id)
+
+    def redraw(self) -> None:
+        """Repaint every row."""
+        c = parts.colors()
+        self.delete("all")
+        width = max(self.winfo_width(), 1)
+        self.configure(scrollregion=(0, 0, width, max(len(self.orders) * self.ROW, 1)), yscrollincrement=self.ROW // 2)
+        body, caption = theme.font("body"), theme.font("caption")
+        bold = (body[0], body[1], "bold")
+        selected_fill = theme.tint(c["accent"], 0.88, toward=c["surface"])
+        for index, order in enumerate(self.orders):
+            top = index * self.ROW
+            chosen = order.order_id == self.selected
+            ground = c["surface"]
+            if chosen or index == self._hover:
+                ground = selected_fill if chosen else c["hover"]
+                self.create_polygon(widgets.rounded_rect_points(4, top + 2, width - 4, top + self.ROW - 2, 8),
+                                    fill=ground)
+            elif index:
+                self.create_line(self.PAD, top, width - self.PAD, top, fill=c["border"])
+            text, kind = fmt.status_pill(order.status)
+            pill = draw_pill(self, width - self.PAD, top + 22, text, kind, ground)
+            po = elide(self, bold, fmt.po_label(order.order_id), width - 2 * self.PAD - pill - 8)
+            self.create_text(self.PAD, top + 22, text=po, anchor="w", font=bold, fill=c["text"])
+            due = fmt.due_short(order.due_date, self.today) if self.today else ""
+            line = elide(self, caption, f"{order.school_name or 'School name missing'}{fmt.DOT}{due}",
+                         width - 2 * self.PAD)
+            self.create_text(self.PAD, top + 44, text=line, anchor="w", font=caption,
+                             fill=parts.readable(c["muted_text"], ground))
+        if not self.orders:
+            self.create_text(width / 2, 48, text="No orders match", font=body,
+                             fill=parts.readable(c["muted_text"], c["surface"]))

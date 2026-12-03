@@ -1,0 +1,131 @@
+"""The Report screen: the day's outcome numbers as tiles, and the outcomes chart drawn live inside the window."""
+from __future__ import annotations
+
+import time
+import tkinter as tk
+import warnings
+
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+
+from freight_desk.gui import format as fmt
+from freight_desk.gui import parts, theme, widgets
+from freight_desk.gui.parts import label
+from freight_desk.report import TEXT_COLOR, build_chart_figure, summarize, touchless_share
+
+CHART_DPI = 100           # the embedded chart's resolution; the saved PNG keeps report.py's own
+CHART_EVERY_S = 3.0       # while orders stream in, redraw the chart at most this often
+
+
+def kpi_values(summary) -> list[tuple[str, str]]:
+    """Return the five (value, label) tiles for a day summary, leading with impact."""
+    counted = summary.total_orders - summary.dropped
+    return [
+        (touchless_share(summary.touchless, counted), "shipped with no human touch"),
+        (f"{summary.needs_you:,}", "need you right now"),
+        (fmt.whole_money(summary.price_error_caught), "price error caught before booking"),
+        (fmt.whole_money(summary.cost_of_declines), "cost of carrier declines"),
+        (f"{summary.fixes_undone:,}", "automatic fixes undone"),
+    ]
+
+
+class ReportView(tk.Frame):
+    """Today's numbers and the outcomes chart; Save report writes the files."""
+
+    def __init__(self, parent: tk.Misc, window) -> None:
+        """Build the screen; refresh() fills it from the store."""
+        c = parts.colors()
+        super().__init__(parent, background=c["bg"])
+        self.window = window
+        self._summary_sig = None
+        self._chart_sig = None
+        self._chart_at = 0.0
+        self._chart_job = None
+        self.canvas: FigureCanvasTkAgg | None = None
+
+        head = parts.frame(self)
+        head.pack(fill="x", pady=(0, 16))
+        label(head, "Today's report", kind="title").pack(side="left")
+        self.saved_label = label(head, "", tone="muted")
+        self.saved_label.pack(side="left", padx=(12, 0), pady=(6, 0))
+        self.summary_label = label(self, "", tone="muted", wrap=True)
+        self.summary_label.pack(fill="x", pady=(0, 16))
+
+        self.page = parts.ScrollFrame(self)
+        self.page.pack(fill="both", expand=True)
+        row = parts.frame(self.page.inner)
+        row.pack(fill="x")
+        self.tiles = []
+        for index in range(5):
+            row.columnconfigure(index, weight=1, uniform="kpi")
+            tile = widgets.KpiTile(row, "—", "")
+            caption = tile.caption_label
+            caption.bind("<Configure>", lambda e, w=caption: w.configure(wraplength=max(40, e.width)))
+            tile.grid(row=0, column=index, sticky="nsew", padx=(0 if index == 0 else 12, 0))
+            self.tiles.append(tile)
+        self.chart_card = widgets.Card(self.page.inner, padding=16)
+        self.chart_card.pack(fill="x", pady=(16, 0))
+
+    def refresh(self) -> None:
+        """Update the tiles now and the chart when its numbers changed (at most every few seconds while busy)."""
+        store = self.window.desk.store
+        summary = summarize(store)
+        sig = repr(summary)
+        if sig != self._summary_sig:
+            self._summary_sig = sig
+            for tile, (value, words) in zip(self.tiles, kpi_values(summary)):
+                tile.set(value, words)
+            desk = self.window.desk
+            self.summary_label.configure(
+                text=f"Outcomes so far for {fmt.day_name_text(desk.day.name)}, "
+                     f"{fmt.short_date(desk.day.operating_date)}. Save report writes the summary, three CSV files "
+                     "and this chart.")
+        self._chart_soon(sig)
+
+    def _chart_soon(self, sig: str) -> None:
+        """Redraw the chart now, or once the few-second pause since the last redraw is over."""
+        if sig == self._chart_sig or self._chart_job is not None:
+            return
+        wait = CHART_EVERY_S - (time.monotonic() - self._chart_at)
+        if wait <= 0:
+            self._draw_chart()
+        else:
+            self._chart_job = self.after(int(wait * 1000), self._chart_later)
+
+    def _chart_later(self) -> None:
+        """Run a postponed chart redraw."""
+        self._chart_job = None
+        if self.winfo_ismapped():
+            self._draw_chart()
+
+    def _draw_chart(self) -> None:
+        """Embed a fresh outcomes chart, sized to the card, on the card's own color when the chart text reads on it."""
+        desk = self.window.desk
+        self._chart_sig, self._chart_at = self._summary_sig, time.monotonic()
+        figure = build_chart_figure(desk.store, desk.settings)
+        figure.set_dpi(CHART_DPI)
+        width = self.chart_card.body.winfo_width()
+        if width > 200:  # draw at the card's width, so text is laid out for the size it is shown at
+            figure.set_size_inches(width / CHART_DPI, figure.get_figheight())
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # a tight layout that can't improve keeps the report's own
+                figure.tight_layout()
+        surface = parts.colors()["surface"]
+        if theme.contrast(surface, TEXT_COLOR) >= theme.AA_TEXT:
+            figure.set_facecolor(surface)
+        if self.canvas is not None:
+            self.canvas.get_tk_widget().destroy()
+        self.canvas = FigureCanvasTkAgg(figure, master=self.chart_card.body)
+        widget = self.canvas.get_tk_widget()
+        widget.configure(background=surface, highlightthickness=0, borderwidth=0)
+        widget.pack(fill="x")
+        self.canvas.draw()
+
+    def show_saved(self, folder_text: str) -> None:
+        """Say where the last report was saved."""
+        self.saved_label.configure(text=f"Saved to {folder_text}")
+
+    def cancel(self) -> None:
+        """Stop a postponed chart redraw (when the window closes)."""
+        if self._chart_job is not None:
+            self.after_cancel(self._chart_job)
+            self._chart_job = None

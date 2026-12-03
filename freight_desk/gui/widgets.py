@@ -206,7 +206,7 @@ class Button(tk.Canvas):
     HINT_GAP = 12     # space between the label and the shortcut key cap
     CAP_EDGE = 12     # space between the key cap and the shape's right edge
     CAP_HEIGHT = 20   # shortcut key cap
-    KEY_DEBOUNCE_MS = 500  # a key activation this soon after the last one is a held key repeating, not a new press
+    KEY_DEBOUNCE_MS = 750  # a key activation this soon after the last one is a held key repeating, not a new press
 
     def __init__(self, parent: tk.Misc, text: str, kind: str = "primary", command=None,
                  shortcut: str | None = None, ground: str | None = None):

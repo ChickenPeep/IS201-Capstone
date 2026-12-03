@@ -158,7 +158,7 @@ class WidgetTests(unittest.TestCase):
         button.focus_force()
         self.root.update()
         button.event_generate("<Return>", time=1000)
-        button.event_generate("<space>", time=1700)
+        button.event_generate("<space>", time=1900)
         self.assertEqual(calls, [1, 1])
         self.assertTrue(button.has_focus_ring)
 
@@ -182,8 +182,18 @@ class WidgetTests(unittest.TestCase):
         button = self._focused_button(calls)
         button.event_generate("<KeyPress-Return>", time=1000)
         button.event_generate("<KeyRelease-Return>", time=1080)
-        button.event_generate("<KeyPress-Return>", time=1700)
+        button.event_generate("<KeyPress-Return>", time=1900)
         self.assertEqual(calls, [1, 1])
+
+    def test_a_slow_os_key_repeat_still_fires_once(self):
+        # Ruling 26: some systems wait 500-700 ms before a held key starts repeating.
+        self.assertEqual(widgets.Button.KEY_DEBOUNCE_MS, 750)
+        calls = []
+        button = self._focused_button(calls)
+        button.event_generate("<KeyPress-Return>", time=1000)
+        button.event_generate("<KeyRelease-Return>", time=1690)
+        button.event_generate("<KeyPress-Return>", time=1700)
+        self.assertEqual(calls, [1])
 
     def test_debounce_falls_back_to_the_clock_without_event_times(self):
         calls, now = [], [10.0]
@@ -194,7 +204,7 @@ class WidgetTests(unittest.TestCase):
             button.event_generate("<KeyRelease-space>")
             now[0] += 0.03
         self.assertEqual(calls, [1])
-        now[0] += 0.7
+        now[0] += 0.9
         button.event_generate("<space>")
         self.assertEqual(calls, [1, 1])
 
