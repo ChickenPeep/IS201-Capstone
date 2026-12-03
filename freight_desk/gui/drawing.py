@@ -57,6 +57,18 @@ def enable_hidpi() -> None:
         pass
 
 
+WINDOWS_TEXT_SCALING = 96 / 72  # Tk pixels per point at 100% Windows display scaling
+
+
+def pin_text_scaling(root: tk.Misc) -> None:
+    """On Windows, draw text at its 100%-scaling size whatever the display scaling, so it fits the layout.
+
+    The layout is measured in pixels but fonts are in points; at 125% Windows would draw 13pt text about
+    22px tall instead of 17px and clip it. Mac and Linux are left as they are."""
+    if root.tk.call("tk", "windowingsystem") == "win32":
+        root.tk.call("tk", "scaling", WINDOWS_TEXT_SCALING)
+
+
 @lru_cache(maxsize=None)
 def _palette_for(name: str) -> dict:
     """Return theme.palette(name), computed once per preset because it runs contrast searches."""

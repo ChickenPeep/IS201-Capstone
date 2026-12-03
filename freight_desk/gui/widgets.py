@@ -5,9 +5,9 @@ import time
 import tkinter as tk
 
 from freight_desk.gui import theme
-from freight_desk.gui.drawing import (  # noqa: F401 - pill_colors, rounded_rect_points and enable_hidpi are part of the kit
+from freight_desk.gui.drawing import (  # noqa: F401 - pill_colors, rounded_rect_points, enable_hidpi and pin_text_scaling are part of the kit
     CARD_RADIUS, PILL_KINDS, background_of, bold, colors, draw_round, enable_hidpi, hand_cursor, linespace, measure,
-    pill_colors, rounded_rect_points, set_text, stroke_box, strong,
+    pill_colors, pin_text_scaling, rounded_rect_points, set_text, stroke_box, strong,
 )
 from freight_desk.gui.toast import Toast  # noqa: F401 - the Toast lives in its own module but belongs to the kit
 

@@ -24,6 +24,7 @@ def main() -> None:
     """Build the window over the standard database and folders, and run it until it is closed."""
     widgets.enable_hidpi()  # before the first window exists
     root = tk.Tk()
+    widgets.pin_text_scaling(root)  # Windows: text drawn at 100%-scaling size so it fits the layout
     desk = Desk(DeskPaths.default())
     theme.apply(root, desk.settings.theme)
     MainWindow(root, desk)

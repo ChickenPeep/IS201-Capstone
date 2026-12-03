@@ -49,6 +49,19 @@ class FakeTimer:
             callback, args = self.jobs.pop(job)
             callback(*args)
 
+class FakeRoot:
+    """Stands in for a Tk root: answers windowingsystem with the given name and records every tk.call."""
+
+    def __init__(self, system: str):
+        self.tk = self
+        self.system = system
+        self.calls: list[tuple] = []
+
+    def call(self, *args):
+        self.calls.append(args)
+        return self.system if args == ("tk", "windowingsystem") else ""
+
+
 class SourceTests(unittest.TestCase):
     def test_no_color_literals_in_widgets(self):
         source = WIDGETS_SOURCE.read_text(encoding="utf-8")
@@ -56,6 +69,19 @@ class SourceTests(unittest.TestCase):
 
     def test_enable_hidpi_is_harmless_here(self):
         self.assertIsNone(widgets.enable_hidpi())
+
+    def test_text_scaling_is_pinned_on_windows_only(self):
+        for system, pinned in (("win32", True), ("aqua", False), ("x11", False)):
+            root = FakeRoot(system)
+            widgets.pin_text_scaling(root)
+            expected = [("tk", "windowingsystem")] + ([("tk", "scaling", 96 / 72)] if pinned else [])
+            self.assertEqual(root.tk.calls, expected, system)
+
+    def test_the_window_pins_text_scaling_right_after_it_is_made(self):
+        source = (Path(widgets.__file__).parents[2] / "app.py").read_text(encoding="utf-8")
+        lines = [line.strip() for line in source.splitlines()]
+        made = lines.index("root = tk.Tk()")
+        self.assertTrue(lines[made + 1].startswith("widgets.pin_text_scaling(root)"), lines[made + 1])
 
     def test_spacing_sits_on_the_4px_half_grid(self):
         spacings = [widgets.Pill.PAD_X, widgets.Button.PAD_X, widgets.Button.HINT_GAP, widgets.Button.CAP_EDGE,
