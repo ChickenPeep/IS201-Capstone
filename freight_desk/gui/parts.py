@@ -253,6 +253,34 @@ class ScrollFrame(tk.Frame):
         self.canvas.yview_moveto(0)
 
 
+def clean_cut(container: tk.Misc, limit: int, minimum: int = 48) -> int:
+    """Return the tallest height up to limit at which no line of text or control inside container is sliced in two.
+
+    Measured with the contents scrolled to the top; a widget marked keep_whole is never cut inside. If the cut would
+    leave less than minimum, limit is used.
+    """
+    base, spans, stack = container.winfo_rooty(), [], list(container.winfo_children())
+    while stack:
+        widget = stack.pop()
+        children = widget.winfo_children()
+        if children and not isinstance(widget, tk.Canvas) and not getattr(widget, "keep_whole", False):
+            stack.extend(children)
+            continue
+        top = widget.winfo_rooty() - base
+        spans.append((top, top + widget.winfo_height()))
+    cut, moved = limit, True
+    while moved:  # moving the cut up can slice something taller, so repeat until nothing straddles it
+        moved = False
+        for top, bottom in spans:
+            if top < cut < bottom:
+                cut, moved = top, True
+    # A divider just above the cut would sit right over the area's own edge line: end above the divider instead.
+    rules = [top for top, bottom in spans if bottom - top <= 1 and cut - 2 * SPACE <= top < cut]
+    if rules:
+        cut = min(rules)
+    return cut if cut >= minimum else limit
+
+
 def route_mousewheel(root: tk.Misc) -> None:
     """Send mouse-wheel scrolling to the scrolling area under the pointer, wherever inside it the pointer is."""
 

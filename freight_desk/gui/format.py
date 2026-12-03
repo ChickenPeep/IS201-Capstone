@@ -277,10 +277,12 @@ def over_cap_question(amount: float | None) -> str:
 def over_cap_detail(order: Order, carrier_id: str, carrier_name: str | None, amount: float | None) -> str:
     """Write the line under the over-cap question: who charges what, and what the cap is."""
     price = next((o.get("price") for o in order.options if o.get("carrier_id") == carrier_id), None)
-    who = f"{carrier_name or 'This carrier'} charges {money(price)}" if price is not None else "This choice"
-    if amount is None or price is None:
-        return f"{who} for {po_label(order.order_id)}."
-    return f"{who}. The cap for {po_label(order.order_id)} is {money(price - amount)}."
+    who, po = carrier_name or "This carrier", po_label(order.order_id)
+    if price is None:
+        return f"{who} is over the price cap for {po}."
+    if amount is None:
+        return f"{who} charges {money(price)} for {po}."
+    return f"{who} charges {money(price)}. The cap for {po} is {money(price - amount)}."
 
 
 def price_cards(order: Order, declined: set[str] | None = None) -> list[dict]:
@@ -289,12 +291,16 @@ def price_cards(order: Order, declined: set[str] | None = None) -> list[dict]:
     cards = []
     for option in order.options:
         price = option.get("price")
-        detail = []
-        if option.get("carrier_name") and option.get("carrier_name") != option.get("label"):
+        where = {"As ordered": vars(order), "Suggested address": (order.suggestion or {}).get("after")}.get(
+            option.get("label"))  # an address choice names the place it ships to: that is the decision
+        detail = [address_text(where["street"], where["city"], "", "").rstrip(", ")] if isinstance(where, dict) \
+            and where.get("street") else []
+        address_choice = bool(detail)  # the same carrier either way: the place and the date are what differ
+        if not address_choice and option.get("carrier_name") and option.get("carrier_name") != option.get("label"):
             detail.append(option["carrier_name"])
         if option.get("delivery_date"):
             detail.append(f"arrives {short_date(date.fromisoformat(option['delivery_date']))}")
-        if option.get("transit_days") is not None:
+        if option.get("transit_days") is not None and not address_choice:
             detail.append(_count(option["transit_days"], "day", "days"))
         flags = []
         if price is None:

@@ -6,7 +6,7 @@ words, no line that repeats its headline, and honest labels and banner headings.
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 from freight_desk.gui import format as fmt
 from freight_desk.models import Order
@@ -45,6 +45,20 @@ def _title_word(match: re.Match) -> str:
     return word
 
 
+def _lb(raw: object) -> str:
+    """Write a weight with its unit and thousands separators, e.g. '2630' → '2,630 lb'; '(blank)' stays."""
+    try:
+        value = float(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return str(raw) if raw not in (None, "") else "(blank)"
+    return f"{value:,.0f} lb" if value.is_integer() else f"{value:,.1f} lb"
+
+
+def _status_words(status: str) -> str:
+    """Return an order status in plain lower-case words, e.g. READY → 'ready to book'."""
+    return fmt.STATUS_PILLS.get(status, (status.replace("_", " "), ""))[0].lower()
+
+
 def readable(text: str, names: dict[str, str]) -> str:
     """Rewrite one engine line for reading: customer codes → school names, title-case addresses, plain dates and fields."""
     def customer(match: re.Match) -> str:
@@ -53,14 +67,53 @@ def readable(text: str, names: dict[str, str]) -> str:
             return match.group(0)
         return name + (match.group(2) or "")
 
+    def code_before_its_name(match: re.Match) -> str:
+        name = names.get(match.group(1))
+        return "" if name and match.string[match.end():].startswith(name) else match.group(0)
+
     text = fmt.plain_message(text)
+    text = re.sub(r"Fixed the customer: \S+ → (C\d{3})\b",
+                  lambda m: f"Matched the school: {names[m.group(1)]}" if m.group(1) in names else m.group(0), text)
+    text = re.sub(r"Fixed the status: [A-Z_]+ → DROPPED",
+                  "Dropped as an exact duplicate of an earlier order with this PO number", text)
+    text = re.sub(r"\(status ([A-Z_]+)\)", lambda m: f"({_status_words(m.group(1))})", text)
+    text = re.sub(r"(Fixed the weight: )(\(blank\)|[\d.]+) → ([\d.]+)",
+                  lambda m: f"{m.group(1)}{_lb(m.group(2))} → {_lb(m.group(3))}", text)
     text = re.sub(r"\bcustomer (C\d{3})('s)?(?!\w)", customer, text)
     text = re.sub(r" \((C\d{3})\)", lambda m: "" if m.group(1) in names else m.group(0), text)
-    text = re.sub(r"\b(C\d{3}) ", lambda m: "" if text[m.end():].startswith(names.get(m.group(1), "\0")) else m.group(0),
-                  text)
+    text = re.sub(r"\b(C\d{3}) ", code_before_its_name, text)
+    text = re.sub(r"'([^']+)' is 100% like \1\b", r"\1 matches exactly", text, flags=re.IGNORECASE)
     text = _SNAKE.sub(lambda m: _FIELD_WORDS.get(m.group(1), m.group(1).replace("_", " ")), text)
     text = re.sub(r"(?<![\d.,])(\d{4,})(?= lb\b)", lambda m: f"{int(m.group(1)):,}", text)
     return _CAPS_WORD.sub(_title_word, text)
+
+
+def fix_text(fix: dict, names: dict[str, str]) -> str:
+    """Describe an automatic fix as a person would: the school matched, the copy dropped, or 'Field: before → after'."""
+    field, after = fix["field"], fix.get("after")
+    if field == "customer_id":
+        return f"Matched the school: {names.get(str(after), str(after))}"
+    if field == "status" and after == "DROPPED":
+        return f"Dropped as an exact duplicate of PO {str(fix.get('order_id', '')).partition('#')[0]}"
+    if field == "weight_lb":
+        return f"Weight: {_lb(fix.get('before'))} → {_lb(after)}"
+    return readable(fmt.suggestion_text(fix), names)
+
+
+def now_text(order: Order, field: str) -> str:
+    """Write an order field's current value for reading, e.g. '1,050 lb', '$2,100', 'Aug 20, 2026'."""
+    value = getattr(order, field)
+    if value is None or value == "":
+        return "blank"
+    if field == "weight_lb":
+        return _lb(value)
+    if field == "order_value_usd":
+        return fmt.whole_money(value)
+    if field == "pallets":
+        return f"{value:,} {'pallet' if value == 1 else 'pallets'}"
+    if isinstance(value, date):
+        return f"{fmt.short_date(value)}, {value.year}"
+    return readable(str(value), {})
 
 
 def _sentence(text: str) -> str:

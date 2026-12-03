@@ -9,7 +9,7 @@ from freight_desk.gui.drawing import CARD_RADIUS, background_of, bold, colors, d
 
 
 class Toast:
-    """A small banner drawn inside the window at its bottom-right, which slides and fades in, waits, then leaves.
+    """A small banner drawn inside the window (at a spot the window chooses), which slides and fades in, then leaves.
 
     It is a canvas placed over the window rather than a window of its own: a separate borderless window gets the
     system's own (much larger) corner rounding on macOS and can't show see-through corners there. The corners are
@@ -29,9 +29,14 @@ class Toast:
     GLYPHS = {"ok": "✓", "info": "i", "danger": "!"}
     _PILL_KIND = {"ok": "booked", "info": "fixed", "danger": "needs_you"}
 
-    def __init__(self, root: tk.Misc):
-        """Prepare a toast for this window; nothing is shown until show()."""
+    def __init__(self, root: tk.Misc, anchor=None):
+        """Prepare a toast for this window; nothing is shown until show().
+
+        anchor() may return (right x, middle y) in window pixels for where the banner should sit (a spot with no
+        controls under it); without it the banner sits at the window's bottom-right.
+        """
         self.root = root
+        self.anchor = anchor
         # The timer the animation runs on; tests swap in a fake one so they never wait on real time.
         self.schedule, self.unschedule = root.after, root.after_cancel
         self.window: tk.Canvas | None = None  # the banner while it is shown
@@ -50,8 +55,12 @@ class Toast:
         self.root.update_idletasks()  # measure the window as it is now
         self._open_canvas()
         width, height = self._measure(text)
-        x = self.root.winfo_width() - self.MARGIN - width
-        y = self.root.winfo_height() - self.MARGIN - height
+        if self.anchor is not None:
+            right, middle = self.anchor()
+            x, y = round(right - width), round(middle - height / 2)
+        else:
+            x = self.root.winfo_width() - self.MARGIN - width
+            y = self.root.winfo_height() - self.MARGIN - height
         self._target = (width, height, x, y)
         self._draw(text, kind)
         if drawing.REDUCED_MOTION:

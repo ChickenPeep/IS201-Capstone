@@ -43,6 +43,50 @@ class ReadableTests(unittest.TestCase):
         self.assertEqual(wording.readable("arrival_time, pallets, weight_lb", {}), "arrival time, pallets, weight")
 
 
+class TimelineWordsTests(unittest.TestCase):
+    def test_no_internal_codes_or_status_names_in_event_lines(self):
+        self.assertEqual(wording.readable("Fixed the customer: C020X → C020", NAMES),
+                         "Matched the school: Kestrelwick High School")
+        self.assertEqual(wording.readable("Fixed the status: NEW → DROPPED", NAMES),
+                         "Dropped as an exact duplicate of an earlier order with this PO number")
+        self.assertEqual(wording.readable("database: PO 4600015 is already there (status READY)", NAMES),
+                         "database: PO 4600015 is already there (ready to book)")
+
+    def test_weights_carry_units_and_separators(self):
+        self.assertEqual(wording.readable("Fixed the weight: 263 → 2630", NAMES), "Fixed the weight: 263 lb → 2,630 lb")
+        self.assertEqual(wording.readable("Fixed the weight: (blank) → 3000", NAMES),
+                         "Fixed the weight: (blank) → 3,000 lb")
+
+    def test_a_self_comparison_reads_as_a_match(self):
+        self.assertEqual(wording.readable("customer list: 'Kestrelwick High School' is 100% like C020 Kestrelwick "
+                                          "High School", NAMES),
+                         "customer list: Kestrelwick High School matches exactly")
+
+
+class FixTextTests(unittest.TestCase):
+    def test_fixes_are_described_without_codes(self):
+        self.assertEqual(wording.fix_text({"field": "customer_id", "before": "C020X", "after": "C020",
+                                           "order_id": "10001"}, NAMES), "Matched the school: Kestrelwick High School")
+        self.assertEqual(wording.fix_text({"field": "status", "before": "NEW", "after": "DROPPED",
+                                           "order_id": "4600015#2"}, NAMES), "Dropped as an exact duplicate of PO 4600015")
+        self.assertEqual(wording.fix_text({"field": "weight_lb", "before": 263.0, "after": 2630.0,
+                                           "order_id": "1"}, NAMES), "Weight: 263 lb → 2,630 lb")
+        self.assertEqual(wording.fix_text({"field": "street", "before": "8710 LAESHORE RD",
+                                           "after": "8710 LAKESHORE RD", "order_id": "1"}, NAMES),
+                         "Street: 8710 Laeshore Rd → 8710 Lakeshore Rd")
+
+
+class NowTextTests(unittest.TestCase):
+    def test_the_current_value_is_written_for_people(self):
+        order = make_order(weight_lb=1050.0, order_value_usd=2100.0, pallets=9, street="8710 LAKESHORE RD")
+        self.assertEqual(wording.now_text(order, "weight_lb"), "1,050 lb")
+        self.assertEqual(wording.now_text(order, "order_value_usd"), "$2,100")
+        self.assertEqual(wording.now_text(order, "pallets"), "9 pallets")
+        self.assertEqual(wording.now_text(order, "street"), "8710 Lakeshore Rd")
+        self.assertEqual(wording.now_text(order, "due_date"), "Aug 20, 2026")
+        self.assertEqual(wording.now_text(make_order(weight_lb=None), "weight_lb"), "blank")
+
+
 class EvidenceTests(unittest.TestCase):
     def test_a_line_that_repeats_the_headline_keeps_only_what_is_new(self):
         order = make_order(reason_code="DATES_BACKWARDS", reason_text="Due date before ship date",

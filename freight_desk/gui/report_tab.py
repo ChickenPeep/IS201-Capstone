@@ -53,7 +53,7 @@ class ReportView(tk.Frame):
         self._chart_job = None
         self.canvas: FigureCanvasTkAgg | None = None
 
-        head = parts.frame(self)
+        head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
         head.pack(fill="x", pady=(0, 16))
         label(head, "Today's report", kind="title").pack(side="left")
         self.saved_label = label(head, "", tone="muted")
@@ -89,7 +89,7 @@ class ReportView(tk.Frame):
             self.summary_label.configure(
                 text=f"Outcomes so far for {fmt.day_name_text(desk.day.name)}, "
                      f"{fmt.short_date(desk.day.operating_date)}. Save report writes the summary, three CSV files "
-                     "and this chart.")
+                     "and this chart (always in light colors, ready to print).")
         self._chart_soon(sig)
 
     def _chart_soon(self, sig: str) -> None:

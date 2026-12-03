@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from freight_desk.gui import format as fmt
-from freight_desk.gui import parts, theme, widgets
+from freight_desk.gui import parts, theme, widgets, wording
 from freight_desk.gui.parts import SPACE
 
 log = logging.getLogger(__name__)
@@ -151,9 +151,8 @@ class EditField(Dialog):
 
     def _load_value(self) -> None:
         """Fill the value box with the picked field's current value and select it for typing over."""
-        current = fmt.field_text(self.order, self.field)
-        self.value_var.set(current)
-        self.was.configure(text=f"Now: {current}" if current else "Now: blank")
+        self.value_var.set(fmt.field_text(self.order, self.field))
+        self.was.configure(text=f"Now: {wording.now_text(self.order, self.field)}")
         self.entry.select_range(0, "end")
         self.entry.icursor("end")
         self.message.configure(text="")

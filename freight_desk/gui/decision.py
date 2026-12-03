@@ -50,10 +50,13 @@ def _suggestion(parent: tk.Misc, suggestion: dict, names: dict) -> None:
     box = parts.frame(parent, ground=soft)
     box.pack(fill="x", pady=(16, 0))
     inner = parts.frame(box, ground=soft)
-    inner.pack(fill="x", padx=16, pady=12)
-    label(inner, "Suggested fix", kind="caption", tone="accent", bold=True).pack(fill="x")
-    label(inner, wording.readable(fmt.suggestion_text(suggestion), names), bold=True, wrap=True).pack(fill="x",
-                                                                                                    pady=(4, 0))
+    inner.pack(fill="x", padx=16, pady=(0, 12))
+    head = parts.frame(box, ground=soft)
+    head.keep_whole = True  # a cut panel shows the box with its title and change together, or not at all
+    head.pack(fill="x", before=inner)
+    label(head, "Suggested fix", kind="caption", tone="accent", bold=True).pack(fill="x", padx=16, pady=(12, 0))
+    label(head, wording.readable(fmt.suggestion_text(suggestion), names), bold=True, wrap=True).pack(
+        fill="x", padx=16, pady=(4, 0))
     evidence = [wording.readable(line, names) for line in suggestion.get("evidence", [])]
     _bullets(inner, [line[:1].upper() + line[1:] for line in evidence], kind="caption", tone="muted")
 
@@ -197,7 +200,7 @@ def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], t
             return buttons[index]
         return build
 
-    parts.rule(footer).pack(fill="x")
+    tiles = False
     if order.options:
         declined = desk.declined_carriers(order.order_id)
         cards = fmt.price_cards(order, declined)
@@ -207,7 +210,7 @@ def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], t
                         ((i, _option_for(options, o)) for i, o in enumerate(order.options)) if choice is not None)
         card_buttons = {card: make(choice, _TILE_BUTTON.get(options[choice]["action"])) for choice, card in linked}
         if len(cards) <= MAX_TILES:
-            _caption(footer, "Your choices", top=16)
+            tiles = True  # the tiles, each with its button, need no caption of their own
             _tiles(footer, cards, recommended, note, card_buttons)
         else:
             _caption(parent, "Your decision: pick a carrier")
@@ -215,7 +218,7 @@ def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], t
 
     message = label(footer, "", tone="danger", wrap=True)  # packed above the button row only when there is a problem
     flow = parts.Flow(footer, gap=SPACE // 2)
-    flow.pack(fill="x", pady=(12, 0))
+    flow.pack(fill="x", pady=(12 if tiles else 0, 0))
     rest = [i for i in range(len(specs)) if buttons[i] is None]
     rest.sort(key=lambda i: (specs[i]["group"] != "decide", i))  # the decision first, then edit, hold and cancel
     for index in rest:

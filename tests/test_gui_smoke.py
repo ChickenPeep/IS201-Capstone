@@ -145,6 +145,58 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(self.window.toast.text, "PO 9900077 is on hold")
         self.assertIs(queue.list.canvas.focus_lastfor(), queue.list.canvas)  # true whether or not the app is active
 
+    def test_the_toast_never_covers_a_control(self):
+        from freight_desk.gui import chrome
+        self.root.geometry("1280x800")
+        self._queue_one("9900077"), self._queue_one("9900078")
+        for _ in range(4):
+            self.window.demo_tick()
+        for view in ("queue", "orders", "report"):
+            self.window.show(view)
+            self._pump()
+            self.window.toast.show("PO 9900077 is on hold", "info")
+            self._pump()
+            banner = self.window.toast.window
+            box = (banner.winfo_rootx(), banner.winfo_rooty(),
+                   banner.winfo_rootx() + banner.winfo_width(), banner.winfo_rooty() + banner.winfo_height())
+            controls, stack = [], [self.root]
+            while stack:
+                widget = stack.pop()
+                stack.extend(widget.winfo_children())
+                if isinstance(widget, (widgets.Button, chrome.NavItem, chrome.Chips, tk.Entry)) and \
+                        widget.winfo_ismapped() and widget is not banner:
+                    controls.append(widget)
+            self.assertTrue(controls)
+            below_header = self.window.views[view].pack_slaves()[1]  # what comes right under the screen's title
+            self.assertLessEqual(box[3], below_header.winfo_rooty(), "the toast sits in the title row, clear of work")
+            for widget in controls:
+                x, y = widget.winfo_rootx(), widget.winfo_rooty()
+                apart = (x >= box[2] or x + widget.winfo_width() <= box[0] or y >= box[3]
+                         or y + widget.winfo_height() <= box[1])
+                with self.subTest(view=view, control=str(widget)):
+                    self.assertTrue(apart, "the toast covers a control")
+
+    def test_a_clean_cut_never_slices_a_line(self):
+        holder = parts.frame(self.root)
+        holder.place(x=0, y=0, width=300, height=400)
+        rows = [parts.label(holder, f"Line {n}") for n in range(8)]
+        for row in rows:
+            row.pack(fill="x", pady=(0, 4))
+        self._pump()
+        third = rows[2]
+        top = third.winfo_rooty() - holder.winfo_rooty()
+        self.assertEqual(parts.clean_cut(holder, top + third.winfo_height() // 2, minimum=1), top)
+        between = top + third.winfo_height() + 2
+        self.assertEqual(parts.clean_cut(holder, between, minimum=1), between)
+        group = parts.frame(holder)  # a frame marked keep_whole is cut above or below, never through
+        group.keep_whole = True
+        group.pack(fill="x")
+        parts.label(group, "First").pack(fill="x")
+        parts.label(group, "Second").pack(fill="x")
+        self._pump()
+        group_top = group.winfo_rooty() - holder.winfo_rooty()
+        self.assertEqual(parts.clean_cut(holder, group_top + group.winfo_height() - 2, minimum=1), group_top)
+
     def test_keyboard_actions_wait_out_the_lockout(self):
         order_id = self._queue_one()
         queue = self.window.queue
@@ -294,6 +346,7 @@ class WindowSmokeTests(unittest.TestCase):
         self.window.orders._search_now()
         shown = [o.order_id for o in self.window.orders.list.orders]
         self.assertEqual(sorted(shown), sorted(booked))
+        self.assertEqual(self.window.orders.list.notes, {order_id: "Fox Valley LTL" for order_id in shown})
 
     def test_a_search_that_hides_the_selected_order_clears_the_detail_and_starts_at_the_top(self):
         for _ in range(12):

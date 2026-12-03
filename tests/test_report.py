@@ -330,6 +330,8 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(self.hex(to_rgba(figure._suptitle.get_color())), ink["text"].upper())
         self.assertEqual(self.hex(to_rgba(ax.get_yticklabels()[0].get_color())), ink["text"].upper())
         self.assertEqual(figure._suptitle.get_fontfamily()[0], ink["font"])
+        for patch in ax.patches:  # no white rim from seaborn's style around bars or between their parts
+            self.assertEqual(patch.get_linewidth(), 0)
         light = report.build_chart_figure(self.store, Settings(theme="night"))
         self.assertEqual(self.hex(light.get_facecolor()), "#FFFFFF")
 

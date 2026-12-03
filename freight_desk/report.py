@@ -390,7 +390,7 @@ def build_chart_figure(store: Store, settings: Settings | None = None, ink: dict
     bars["total"] = bars[FIXED] + bars[SET_ASIDE]
     bars = bars.reset_index()
     common = dict(data=bars, y="problem", order=problems, orient="h", ax=ax, width=0.6, errorbar=None,
-                  saturation=1)  # saturation=1 keeps the exact theme colors
+                  saturation=1, linewidth=0)  # exact theme colors; no white rim from the style around bars
     with sns.axes_style("white"):
         sns.barplot(x="total", color=set_aside_color, **common)
         sns.barplot(x=FIXED, color=fixed_color, **common)

@@ -11,6 +11,14 @@ WIDGETS_SOURCE = Path(widgets.__file__)
 
 
 
+def _hue_distance(a: str, b: str) -> float:
+    """Return how far apart two colors' hues are, in degrees (0-180)."""
+    import colorsys
+    hues = [colorsys.rgb_to_hsv(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))[0] * 360 for c in (a, b)]
+    gap = abs(hues[0] - hues[1]) % 360
+    return min(gap, 360 - gap)
+
+
 class FakeTimer:
     """Stands in for Tk's after(): records each scheduled step, and run() plays them in order without waiting."""
 
@@ -89,6 +97,8 @@ class PillColorTests(unittest.TestCase):
             with self.subTest(name=name):
                 for other in ("cancelled", "dropped", "needs_you", "booked"):
                     self.assertNotEqual(held[0], widgets.pill_colors(other, ground, name)[0], other)
+                needs = widgets.pill_colors("needs_you", ground, name)
+                self.assertGreaterEqual(_hue_distance(held[1], needs[1]), 25, "held must not read as needs you")
 
 
 class WidgetTests(unittest.TestCase):
@@ -283,6 +293,16 @@ class WidgetTests(unittest.TestCase):
         button = self._shown(widgets.Button(self.root, "Go", shortcut="1"))
         self.assertGreaterEqual(int(button.cget("height")), 44)
         self.assertEqual(int(button.cget("height")) % 8, 0)
+
+    def test_a_kpi_number_shrinks_to_fit_a_narrow_tile(self):
+        theme.apply(self.root, "bus")
+        tile = widgets.KpiTile(self.root, "$40,598", "price error caught")
+        tile.place(x=0, y=0, width=150, height=120)
+        self.root.update()
+        font = tile.value_label.cget("font")
+        family, size = self.root.tk.splitlist(font)[:2] if not isinstance(font, tuple) else font[:2]
+        self.assertLess(abs(int(size)), theme.font("display")[1])
+        self.assertLessEqual(int(self.root.tk.call("font", "measure", font, "$40,598")), tile.value_label.winfo_width())
 
     def test_kpi_tile_set_updates_value_and_label(self):
         tile = self._shown(widgets.KpiTile(self.root, "0", "need you"))

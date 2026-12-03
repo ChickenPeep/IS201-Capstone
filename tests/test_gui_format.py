@@ -145,6 +145,21 @@ class OptionTests(unittest.TestCase):
         self.assertEqual(fmt.over_cap_detail(order, "GLTR", "Great Lakes Transit", None),
                          "Great Lakes Transit charges $665.36 for PO 4600186.")
 
+    def test_address_tiles_name_the_address_they_ship_to(self):
+        order = make_order(street="740 FAIRGROUND CT", city="MARINETTE", options=[
+            {"label": "As ordered", "carrier_id": "LAKE", "carrier_name": "Lakeshore Carriers", "price": 805.12},
+            {"label": "Suggested address", "carrier_id": "LAKE", "carrier_name": "Lakeshore Carriers", "price": 720.12}],
+            suggestion={"field": "address", "before": {}, "after": {"street": "2660 CARDINAL DR", "city": "WAUSAU",
+                                                                   "state": "WI", "zip": "54401"}})
+        cards = fmt.price_cards(order)
+        self.assertTrue(cards[0]["detail"].startswith("740 Fairground Ct, Marinette"))
+        self.assertTrue(cards[1]["detail"].startswith("2660 Cardinal Dr, Wausau"))
+
+    def test_over_cap_detail_without_a_price_is_still_a_sentence(self):
+        order = make_order(order_id="4600186", options=[])
+        self.assertEqual(fmt.over_cap_detail(order, "GLTR", "Great Lakes Transit", None),
+                         "Great Lakes Transit is over the price cap for PO 4600186.")
+
     def test_price_cards_flag_problems_in_plain_words(self):
         order = make_order(options=[
             {"label": "As ordered", "carrier_name": None, "price": None, "workable": False,

@@ -7,6 +7,10 @@ Every screen of the window, shot from a temporary copy of the app after `summer_
 - `1280-*.png` and `1920-*.png`: each state at 1280×800 and 1920×1080, in the Dispatch look.
 - `look-dispatch.png`, `look-night.png`, `look-bus.png`, `look-clean.png`: the Needs you screen in each of
   the four looks, for Gabriel to pick from. `settings.json` stays on `dispatch` until he answers.
+- `night-report.png`, `bus-report.png`: the Report screen in the dark look and in the wide-font look.
+
+The chart inside the window takes the look's colors. The chart Save report writes is always the light
+print version, whatever the look, so it prints and pastes into documents cleanly.
 
 | File | What it shows |
 |---|---|
@@ -33,25 +37,32 @@ app: visual hierarchy, spacing rhythm, alignment, contrast (WCAG AA for text), c
 states, consistency between screens, and cognitive load (one decision at a time, nothing to remember from
 another screen). A screen passes at 9.
 
-| Screen | Round 1 | Round 2 | Round 3 | Round 4 (final) |
-|---|---|---|---|---|
-| Needs you: new destination | 6.5 | 8 | 8.5 | 9 |
-| Needs you: many carriers (over the cap) | 6.5 | 8.5 | 9 | 9 |
-| Needs you: price tiles (school closed) | 6 | 8.5 | 9 | 9 |
-| Needs you: weight and pallets | 7 | 8 | 8.5 | 9 |
-| Needs you: duplicate PO | 5.5 | 8.5 | 9 | 9 |
-| Edit dialog with a refusal | 7 | 8.5 | 9 | 9 |
-| Over-the-cap question | 7 | 8.5 | 9 | 9 |
-| Toast | 6 | 9 | 9 | 9 |
-| Inbox problem banner | 5 | 9 | 9 | 9 |
-| Empty queue | 8 | 9 | 9 | 9 |
-| All orders: timeline and fix | 7 | 8.5 | 9 | 9 |
-| All orders: after Undo | 7 | 8.5 | 9 | 9 |
-| All orders: search | 7 | 7 | 9 | 9 |
-| Report | 7.5 | 8.5 | 9 | 9 |
-| Night look | 6 | 8 | 8.5 | 9 |
-| Bus look | 7 | 7.5 | 7.5 | 9 |
-| Clean look | 8.5 | 9 | 9 | 9 |
+| Screen | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 (final) |
+|---|---|---|---|---|---|
+| Needs you: new destination | 6.5 | 8 | 8.5 | 8.5 | 9 |
+| Needs you: many carriers (over the cap) | 6.5 | 8.5 | 9 | 8.5 | 9 |
+| Needs you: price tiles (school closed) | 6 | 8.5 | 9 | 9 | 9 |
+| Needs you: weight and pallets | 7 | 8 | 8.5 | 9 | 9 |
+| Needs you: duplicate PO | 5.5 | 8.5 | 9 | 9 | 9 |
+| Edit dialog with a refusal | 7 | 8.5 | 8.5 | 8.5 | 9 |
+| Over-the-cap question | 7 | 8.5 | 9 | 9 | 9 |
+| Toast | 6 | 8 | 8 | 8 | 9 |
+| Inbox problem banner | 5 | 9 | 9 | 9 | 9 |
+| Empty queue | 8 | 9 | 9 | 9 | 9 |
+| All orders: timeline and fix | 7 | 8.5 | 8.5 | 8.5 | 9 |
+| All orders: after Undo | 7 | 8.5 | 9 | 9 | 9 |
+| All orders: search | 7 | 7 | 8.5 | 8.5 | 9 |
+| Report (Dispatch) | 7.5 | 8.5 | 9 | 9 | 9 |
+| Report (Night) | 5 | 8 | 8 | 8 | 9 |
+| Report (Bus) | 7 | 7.5 | 7.5 | 7.5 | 9 |
+| Night look | 6 | 8 | 8.5 | 9 | 9 |
+| Bus look | 7 | 7.5 | 7.5 | 7.5 | 9 |
+| Clean look | 8.5 | 9 | 9 | 9 | 9 |
+
+Rounds 2 to 4 were re-scored after an outside review (round 5) found what an earlier, kinder read had let
+pass: a suggested address sliced through its letters at 1280 in Bus, a carrier row cut in half, a white rim
+on every chart bar in Night, a toast sitting on the Cancel button, a clipped "$40,598" in Bus, and internal
+codes still in some timeline lines.
 
 ## What changed in each round
 
@@ -93,11 +104,27 @@ chart block in Night.
   ring around the selected sidebar entry and its badge. Every shape now sets its outline.
 - Tile details wrap between their parts ("arrives Aug 7"), never inside one.
 
+**Round 5 (after an outside review).**
+- The "As ordered" and "Suggested address" tiles name the address each one ships to, so the decision's key
+  fact is on the tile itself. Same carrier either way, so those tiles don't repeat it.
+- A panel too tall for the window is cut between lines, never through one: the suggestion box shows its
+  title and change together or not at all, a carrier row is shown whole or not at all, and a hairline marks
+  where more is out of view. One constant sets the gap between the facts and the choices.
+- The chart's bars have no white rim (seaborn drew one in its "white" style).
+- The toast sits at the right end of the screen's title row, where there is nothing to click, instead of
+  over the bottom-right of the panel.
+- Timeline, fixes and the edit dialog say "Matched the school: Kestrelwick High School", "Dropped as an
+  exact duplicate of PO …", "263 lb → 2,630 lb", "(ready to book)", "Now: 1,050 lb", and no line compares a
+  name with itself. The over-cap line has a real sentence even when a price is missing.
+- Held pills are amber in every look, clearly apart from Needs you (Bus included).
+- KPI numbers shrink to fit their tile in a wide font. A carrier search shows the carrier on each row.
+- The weight refusal is shorter ("like 1,800"), so it no longer leaves "lb" alone on a line.
+
 ## Known small things left
 
-- At 1280×800 the decision panel for a new destination (and most panels in Bus) scrolls, so a line of the
-  suggested fix can sit half-cut at the scroll edge above the choices. The choices themselves are always
-  in view.
+- At 1280×800 the decision panel for a new destination (and most panels in Bus) still scrolls: the
+  suggestion's evidence lines are one scroll away. The cut is clean and the choices are always in view.
 - Every button keeps a 4px focus margin, so button edges sit 4px right of the text above them.
 - Screenshots and checks were made on macOS only. The toast's corner colors and fade are sampled from what
   sits under it, which was not checked on Windows or Linux.
+- In these captures dialogs have no drop shadow (the capture leaves it out); on screen macOS draws one.

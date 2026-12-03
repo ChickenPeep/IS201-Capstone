@@ -42,7 +42,7 @@ class MainWindow:
         root.geometry("1280x800")
         root.configure(background=c["bg"])
         root.protocol("WM_DELETE_WINDOW", self.close)
-        self.toast = widgets.Toast(root)
+        self.toast = widgets.Toast(root, anchor=self._toast_spot)
         parts.route_mousewheel(root)
 
         self._build_sidebar()
@@ -135,6 +135,13 @@ class MainWindow:
             else:
                 lines[-1] = joined
         self.status_label.configure(text="\n".join(lines))
+
+    def _toast_spot(self) -> tuple[int, int]:
+        """Return where a toast sits: right-aligned in the screen's title row, where there is nothing to click."""
+        head = self.views[self.current].head
+        right = self.column.winfo_rootx() - self.root.winfo_rootx() + self.column.winfo_width()
+        middle = head.winfo_rooty() - self.root.winfo_rooty() + head.winfo_height() // 2
+        return right, middle
 
     def _fit_column(self, event) -> None:
         """Center the content column, never wider than MAX_CONTENT, with a gutter on each side."""

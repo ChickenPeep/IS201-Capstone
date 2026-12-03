@@ -152,7 +152,7 @@ def palette(name: str) -> dict:
         "muted_text": _readable(muted, page, toward=text),
         "danger_text": _readable(danger, page, toward=text),
         "ok_text": _readable(ok, page, toward=text),
-        "held_text": _readable(tint(danger, 0.6, toward=AMBER), page, toward=text),
+        "held_text": _readable(tint(danger, 0.95, toward=AMBER), page, toward=text),
         "button_text": _readable(text, [surface, hover, border]),
         "heading_text": _readable(muted, [bg, heading_hover, border], toward=text),
         "tab_active_text": _readable(text, [hover]),

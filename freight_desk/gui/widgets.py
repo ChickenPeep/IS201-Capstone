@@ -315,9 +315,21 @@ class KpiTile(Card):
                                       foreground=c["muted_text"], **common)
         self.value_label.pack(fill="x")
         self.caption_label.pack(fill="x", pady=(4, 0))
+        self.value_label.bind("<Configure>", lambda _e: self._fit_value())
 
     def set(self, value: str, label: str | None = None) -> None:
         """Show a new value, and a new label when one is given."""
         self.value_label.configure(text=value)
         if label is not None:
             self.caption_label.configure(text=label)
+        self._fit_value()
+
+    def _fit_value(self) -> None:
+        """Use the display size, stepping it down until the number fits the tile (a wide font in a narrow tile)."""
+        family, size, weight = theme.font("display")
+        room = self.value_label.winfo_width()
+        text = self.value_label.cget("text")
+        while room > 1 and size > theme.font("section")[1] and measure(self, (family, size, weight), text) > room:
+            size -= 1
+        if self.value_label.cget("font") != f"{{{family}}} {size} {weight}":
+            self.value_label.configure(font=(family, size, weight))

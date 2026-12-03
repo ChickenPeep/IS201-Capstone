@@ -46,6 +46,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
                          width=1, height=1)
         self.on_select = on_select
         self.orders: list = []
+        self.notes: dict[str, str] = {}
         self.today = None
         self.selected: str | None = None
         self._hover: int | None = None
@@ -54,9 +55,12 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.bind("<Leave>", lambda _e: self._set_hover(None))
         self.bind("<Button-1>", self._on_click)
 
-    def set_orders(self, orders: list, today, selected: str | None = None) -> None:
-        """Show these orders with selected highlighted (cleared when it isn't among them), in one repaint."""
-        self.orders, self.today = list(orders), today
+    def set_orders(self, orders: list, today, selected: str | None = None, notes: dict | None = None) -> None:
+        """Show these orders with selected highlighted (cleared when it isn't among them), in one repaint.
+
+        notes adds a word to some rows' second line, e.g. the carrier when a search matched its name.
+        """
+        self.orders, self.today, self.notes = list(orders), today, dict(notes or {})
         self.selected = selected if self.index_of(selected) is not None else None
         self.redraw()
 
@@ -157,6 +161,9 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         po = elide(self, bold, fmt.po_label(order.order_id), width - 2 * self.PAD - pill - 8)
         self.create_text(self.PAD, top + 22, text=po, anchor="w", font=bold, fill=c["text"], tags=tag)
         due = fmt.due_short(order.due_date, self.today) if self.today else ""
-        line = elide(self, caption, f"{order.school_name or 'School name missing'}{fmt.DOT}{due}", width - 2 * self.PAD)
+        words = f"{order.school_name or 'School name missing'}{fmt.DOT}{due}"
+        if order.order_id in self.notes:  # what the search matched goes first, so it is never cut off
+            words = f"{self.notes[order.order_id]}{fmt.DOT}{words}"
+        line = elide(self, caption, words, width - 2 * self.PAD)
         self.create_text(self.PAD, top + 44, text=line, anchor="w", font=caption,
                          fill=parts.readable(c["muted_text"], ground), tags=tag)

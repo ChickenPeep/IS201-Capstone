@@ -10,6 +10,7 @@ from freight_desk.gui.parts import SPACE, label
 from freight_desk.models import NEEDS_YOU
 
 CARD_GAP = 12  # space between queue cards
+PANEL_GAP = 24  # space between the decision panel's facts and its choices
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ class QueueView(tk.Frame):
         self._prefer_index = 0
         self._built = False
 
-        head = parts.frame(self)
+        head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
         head.pack(fill="x", pady=(0, 16))
         label(head, "Needs you", kind="title").pack(side="left")
         self.count_label = label(head, "", tone="muted")
@@ -50,13 +51,12 @@ class QueueView(tk.Frame):
         self.list.pack_propagate(False)
         self.panel_card = widgets.Card(self.body, padding=24)
         self.panel_card.pack(side="left", fill="both", expand=True, padx=(24, 0))
-        self.panel = parts.ScrollFrame(self.panel_card.body)
-        self.panel.pack(fill="both", expand=True, pady=(0, 16))
+        self.panel = parts.ScrollFrame(self.panel_card.body, edges=True)
+        self.panel.pack(fill="x", pady=(0, PANEL_GAP))
         self.footer = parts.frame(self.panel_card.body)  # the choices: right under the facts, or pinned when they scroll
         self.footer.pack(fill="x")
         self.panel_card.body.bind("<Configure>", lambda _e: self._fit_panel(), add="+")
         self.panel.inner.bind("<Configure>", lambda _e: self._fit_panel(), add="+")
-        self._panel_fits: bool | None = None
 
         self.empty = parts.frame(self)
         self._build_empty()
@@ -221,17 +221,12 @@ class QueueView(tk.Frame):
         self.select(self.order_ids[max(0, min(len(self.order_ids) - 1, index + step))], focus_list=True)
 
     def _fit_panel(self) -> None:
-        """Put the choices right under the facts when everything fits, else pin them under a scrolling panel."""
-        space = self.panel_card.body.winfo_height() - self.footer.winfo_reqheight() - 16
+        """Put the choices right under the facts; when the facts don't fit, cut them between lines, never through one."""
+        space = self.panel_card.body.winfo_height() - self.footer.winfo_reqheight() - PANEL_GAP
         needed = self.panel.inner.winfo_reqheight()
-        fits = needed <= space
-        if fits:
-            self.panel.canvas.configure(height=max(1, needed))
-        if fits != self._panel_fits:
-            self._panel_fits = fits
-            self.panel.pack_configure(expand=not fits, fill="x" if fits else "both")
-            if not fits:
-                self.panel.canvas.configure(height=1)
+        height = needed if needed <= space else parts.clean_cut(self.panel.inner, space)
+        if int(self.panel.canvas.cget("height")) != max(1, height):
+            self.panel.canvas.configure(height=max(1, height))
 
     def _clear_panel(self) -> None:
         """Empty the decision panel."""

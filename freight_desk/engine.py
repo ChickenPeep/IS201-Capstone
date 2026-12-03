@@ -100,7 +100,7 @@ FIELD_LABELS = {
 # What a coordinator is told when an edited value can't be read.
 EDIT_HINTS = {
     "pallets": "Pallets must be a whole number, like 3",
-    "weight_lb": "Weight must be a number of pounds, like 1800 or 1,800 lb",
+    "weight_lb": "Weight must be a number of pounds, like 1,800",
     "order_value_usd": "Order value must be a dollar amount, like 2400 or $2,400",
     "ship_date": "The ship date must be a date, like 2026-08-03 or 8/3/2026",
     "due_date": "The due date must be a date, like 2026-08-20 or 8/20/2026",

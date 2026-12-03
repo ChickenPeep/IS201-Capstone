@@ -31,7 +31,7 @@ class OrdersView(tk.Frame):
         self._search_job = None
         self.message: tk.Label | None = None
 
-        head = parts.frame(self)
+        head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
         head.pack(fill="x", pady=(0, 16))
         label(head, "All orders", kind="title").pack(side="left")
         self.count_label = label(head, "", tone="muted")
@@ -108,7 +108,10 @@ class OrdersView(tk.Frame):
         shown = [o for o in matching if self.status_filter is None or o.status == self.status_filter]
         shown.sort(key=lambda o: (o.due_date is None, o.due_date, o.order_id))
         self.count_label.configure(text=f"{len(shown):,} shown · soonest due first" if shown else "")
-        self.list.set_orders(shown, desk.clock.today, self.selected)  # one repaint; an order filtered out is unselected
+        term = self.search_var.get().strip().lower()
+        by_name = {c.carrier_id for c in desk.ref.carriers if term and term in c.name.lower()}
+        notes = {o.order_id: desk.carrier_name(o.carrier_id) for o in shown if o.carrier_id in by_name}
+        self.list.set_orders(shown, desk.clock.today, self.selected, notes)  # one repaint; a hidden order is unselected
         self.selected = self.list.selected  # so the detail never shows an order the list no longer does
         self._render_detail()
 
@@ -227,8 +230,7 @@ class OrdersView(tk.Frame):
                                command=lambda f=fix: self._undo(order.order_id, f["id"])).pack()
             text = parts.frame(row)
             text.pack(side="left", fill="x", expand=True)
-            label(text, wording.readable(fmt.suggestion_text(fix), names), bold=True, wrap=True).pack(fill="x",
-                                                                                                       pady=(4, 0))
+            label(text, wording.fix_text(fix, names), bold=True, wrap=True).pack(fill="x", pady=(4, 0))
             for line in fix["evidence"]:
                 line = wording.readable(line, names)
                 label(text, f"• {line[:1].upper()}{line[1:]}", kind="caption", tone="muted", wrap=True).pack(
