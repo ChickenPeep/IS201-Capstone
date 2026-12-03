@@ -20,7 +20,7 @@ except ImportError:  # some Pythons (e.g. Homebrew without python-tk) have no tk
 from freight_desk.gui import decision, dialogs, drawing, parts, theme, widgets, wording
 from freight_desk.gui import format as fmt
 from freight_desk.gui.desk import Desk
-from freight_desk.models import HELD, NEEDS_YOU
+from freight_desk.models import DROPPED, HELD, NEEDS_YOU
 from freight_desk.settings import load_settings
 from tests.helpers import make_order
 from tests.test_gui_desk import temp_paths
@@ -258,6 +258,33 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(shown(orders.held_message.cget("text")), "This order isn't on hold")
         self.assertTrue(orders.held_message.winfo_ismapped())
         self.assertEqual(self.desk.store.get_order(order_id).status, HELD)
+
+    def _undo_buttons(self) -> list:
+        found, waiting = [], [self.window.orders.detail.inner]
+        while waiting:
+            widget = waiting.pop()
+            if isinstance(widget, widgets.Button) and widget._text == "Undo":
+                found.append(widget)
+            waiting.extend(widget.winfo_children())
+        return found
+
+    def test_undo_shows_only_while_the_order_is_open(self):
+        order = make_order(po_number="9900500", ship_date=date(2026, 7, 30), due_date=None)
+        self.desk.engine.ingest([order, dataclasses.replace(order, entered=dict(order.entered))])
+        self.desk.engine.tick()
+        self.assertEqual(self.desk.store.get_order("9900500#2").status, DROPPED)
+        self.window.show("orders", select="9900500#2")
+        self._pump()
+        self.assertIn("DUPLICATE_PO", [f["code"] for f in self.desk.store.fixes("9900500#2")])
+        self.assertEqual(self._undo_buttons(), [], "a dropped copy is closed: no Undo, not even for the drop")
+        self.window.show("orders", select="9900500")
+        self._pump()
+        self.assertTrue(self.desk.store.fixes("9900500"), "the first copy had its blank due date filled")
+        self.assertEqual(len(self._undo_buttons()), len(self.desk.store.fixes("9900500")))
+        self.desk.act("9900500", {"action": "cancel"})
+        self.window.refresh()
+        self._pump()
+        self.assertEqual(self._undo_buttons(), [], "a cancelled order is closed: no Undo")
 
     def test_the_toast_never_covers_a_control(self):
         from freight_desk.gui import chrome

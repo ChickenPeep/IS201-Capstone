@@ -10,7 +10,9 @@ from freight_desk.gui import format as fmt
 from freight_desk.gui import chrome, dialogs, parts, theme, widgets, wording
 from freight_desk.gui.order_list import OrderList
 from freight_desk.gui.parts import SPACE, label
-from freight_desk.models import HELD, NEEDS_YOU
+from freight_desk.models import CANCELLED, DROPPED, HELD, NEEDS_YOU
+
+UNDO_CLOSED = (DROPPED, CANCELLED)  # a dropped or cancelled order is closed: its fixes can't be undone
 
 log = logging.getLogger(__name__)
 
@@ -280,7 +282,9 @@ class OrdersView(tk.Frame):
             label(row, f"{count}", tone="muted").pack(side="left", padx=(SPACE, 0))
 
     def _fixes(self, parent: tk.Misc, order, fixes: list[dict]) -> None:
-        """List the automatic fixes: before → after, the evidence, and an Undo button (or Undone)."""
+        """List the automatic fixes: before → after, the evidence, and an Undo button (or Undone).
+
+        A dropped or cancelled order is closed, so its fixes (the drop itself included) show no Undo."""
         if not fixes:
             return
         names = wording.customer_names(self.window.desk.ref)
@@ -292,7 +296,7 @@ class OrdersView(tk.Frame):
             side.pack(side="right", anchor="n", padx=(16, 0))
             if fix["undone"]:
                 widgets.Pill(side, "Undone", "cancelled").pack(pady=(4, 0))
-            else:
+            elif order.status not in UNDO_CLOSED:
                 widgets.Button(side, "Undo", kind="secondary",
                                command=lambda f=fix: self._undo(order.order_id, f["id"])).pack()
             text = parts.frame(row)

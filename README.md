@@ -16,7 +16,8 @@ evidence, such as the school's past orders and the ZIP code table), it fixes the
 prices it, books the best carrier and writes down why. If a carrier turns the load down, it rebooks
 on the next one. Anything it can't prove, like a school shipping to a brand-new address or a closed
 school, goes to **Needs you** with the reason in plain English and every choice already priced, so
-the coordinator only makes the decision. Every automatic fix is logged and can be undone.
+the coordinator only makes the decision. Every automatic fix is logged, and can be undone while the
+order is still open (not dropped or cancelled).
 
 On the busy sample day it handles 188 of 198 orders on its own and sets 10 aside.
 
@@ -77,6 +78,8 @@ The window remembers where it was when you close it. To replay a day from the st
 - **All orders**: search by PO, school, ZIP or carrier (**Ctrl+F**, or **⌘F** on a Mac). Pick an
   order to see its facts, any automatic fix with its evidence, and a timeline of everything that
   happened to it. **Undo** reverses a fix: the original value comes back and the order goes to Needs you.
+  A dropped duplicate or a cancelled order is closed, so its fixes show no Undo. A held order shows
+  **Release** (back into the flow), **Edit a field** and **Cancel** here.
 - **Report**: today's numbers and a chart of what was fixed on its own vs set aside. **Save report**
   writes it to `output/reports/2026-07-28/`.
 - **Bringing in your own orders**: press **Import file** and pick a CSV, or drop CSV files into
