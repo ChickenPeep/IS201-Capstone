@@ -82,6 +82,38 @@ class TintTests(unittest.TestCase):
             theme.tint("blue", 0.5)
 
 
+class ContrastTests(unittest.TestCase):
+    def test_contrast_extremes_and_symmetry(self):
+        self.assertAlmostEqual(theme.contrast("#000000", "#FFFFFF"), 21.0, places=2)
+        self.assertAlmostEqual(theme.contrast("#FFFFFF", "#FFFFFF"), 1.0, places=2)
+        self.assertAlmostEqual(theme.contrast("#1F4E79", "#F6F1E7"), theme.contrast("#F6F1E7", "#1F4E79"))
+
+    def test_contrast_known_value(self):
+        # #777777 on white is the classic "just misses AA" grey: 4.48:1.
+        self.assertAlmostEqual(theme.contrast("#777777", "#FFFFFF"), 4.48, places=2)
+
+    def test_every_configured_pair_meets_its_minimum_in_every_preset(self):
+        for name in theme.PRESETS:
+            pairs = theme.text_pairs(name)
+            self.assertGreater(len(pairs), 30)
+            for what, fg, bg, minimum in pairs:
+                with self.subTest(name=name, what=what):
+                    self.assertGreaterEqual(theme.contrast(fg, bg), minimum, f"{fg} on {bg}")
+
+    def test_relaxed_minimum_only_for_large_bold_text_and_borders(self):
+        for name in theme.PRESETS:
+            for what, _fg, _bg, minimum in theme.text_pairs(name):
+                if minimum < 4.5:
+                    with self.subTest(name=name, what=what):
+                        self.assertEqual(minimum, 3.0)
+                        self.assertTrue(what.startswith(("title", "border")), what)
+
+    def test_brief_values_survive_derivation(self):
+        # Derived on-background variants must not rewrite the presets themselves.
+        self.assertEqual(theme.PRESETS["dispatch"]["MUTED"], "#6B6F76")
+        self.assertEqual(theme.PRESETS["clean"]["DANGER"], "#DC2626")
+
+
 class FontTests(unittest.TestCase):
     def test_type_scale_for_dispatch(self):
         self.assertEqual(theme.font("title", "dispatch"), ("Helvetica", 20, "bold"))
@@ -94,6 +126,20 @@ class FontTests(unittest.TestCase):
     def test_type_scale_follows_preset_size(self):
         self.assertEqual(theme.font("title", "bus"), ("Verdana", 19, "bold"))
         self.assertEqual(theme.font("caption", "bus"), ("Verdana", 10))
+
+    def test_explicit_name_ignores_live_state(self):
+        theme._active.update(name="dispatch", family="Comic Sans MS", mono="Papyrus")
+        try:
+            self.assertEqual(theme.font("body", "dispatch"), ("Helvetica", 13))
+            self.assertEqual(theme.font("mono", "dispatch"), ("Courier", 12))
+        finally:
+            theme._reset()
+
+    def test_reset_restores_initial_state(self):
+        theme._active.update(name="night", family="X", mono="Y")
+        theme._reset()
+        self.assertEqual(theme._active, {"name": "dispatch", "family": None, "mono": None})
+        self.assertEqual(theme.font("body"), ("Helvetica", 13))
 
     def test_unknown_kind_raises(self):
         with self.assertRaises(ValueError):
@@ -117,7 +163,7 @@ class ApplyTests(unittest.TestCase):
 
     def tearDown(self):
         self.root.destroy()
-        theme._active.update(name="dispatch", family=None)
+        theme._reset()
 
     def test_apply_every_preset(self):
         for name, preset in theme.PRESETS.items():
@@ -134,6 +180,80 @@ class ApplyTests(unittest.TestCase):
                 default = tkfont.nametofont("TkDefaultFont", root=self.root)
                 self.assertEqual(default.cget("size"), preset["FONT_SIZE"])
 
+    def test_named_styles_fonts_and_colors(self):
+        for name in theme.PRESETS:
+            with self.subTest(name=name):
+                style = theme.apply(self.root, name)
+                palette = theme.palette(name)
+                family = theme.font("body")[0]
+                self.assertEqual(_font(self.root, style.lookup("Title.TLabel", "font")), (family, theme.get(name)["FONT_SIZE"] + 7, "bold"))
+                self.assertEqual(_font(self.root, style.lookup("Section.TLabel", "font")), (family, theme.get(name)["FONT_SIZE"] + 2, "bold"))
+                self.assertEqual(_hex(self.root, style.lookup("Muted.TLabel", "foreground")), palette["muted_text"])
+                self.assertEqual(_hex(self.root, style.lookup("Title.TLabel", "foreground")), theme.get(name)["TEXT"])
+                for entry in ("TEntry", "TCombobox"):
+                    self.assertEqual(_hex(self.root, style.lookup(entry, "bordercolor", ["focus"])), palette["focus_border"])
+                    self.assertEqual(_hex(self.root, style.lookup(entry, "bordercolor")), palette["input_border"])
+                self.assertEqual(_hex(self.root, style.lookup("Danger.TButton", "foreground")), palette["danger_label"])
+                for named in ("TkDefaultFont", "TkTextFont", "TkHeadingFont"):
+                    self.assertEqual(tkfont.nametofont(named, root=self.root).cget("family"), family)
+
+    def test_card_label_variants_sit_on_surface(self):
+        style = theme.apply(self.root, "dispatch")
+        surface = theme.get("dispatch")["SURFACE"]
+        for variant in ("Card", "CardMuted", "CardSection", "CardTitle", "CardCaption", "CardDanger", "CardOk"):
+            with self.subTest(variant=variant):
+                self.assertEqual(_hex(self.root, style.lookup(f"{variant}.TLabel", "background")), surface)
+
+    def test_live_styles_meet_contrast(self):
+        """Read colors back from ttk itself, state by state, so this checks what apply() really set."""
+        checks = [
+            # style, state, foreground option, background option, minimum
+            ("TLabel", [], "foreground", "background", 4.5),
+            ("Muted.TLabel", [], "foreground", "background", 4.5),
+            ("Caption.TLabel", [], "foreground", "background", 4.5),
+            ("Danger.TLabel", [], "foreground", "background", 4.5),
+            ("Ok.TLabel", [], "foreground", "background", 4.5),
+            ("Title.TLabel", [], "foreground", "background", 3.0),
+            ("Section.TLabel", [], "foreground", "background", 4.5),
+            ("TLabelframe.Label", [], "foreground", "background", 4.5),
+        ] + [(f"{v}.TLabel", [], "foreground", "background", 3.0 if v == "CardTitle" else 4.5)
+             for v in ("Card", "CardMuted", "CardSection", "CardTitle", "CardCaption", "CardDanger", "CardOk")] + [
+            (button, state, "foreground", "background", 4.5)
+            for button in ("TButton", "Accent.TButton", "Danger.TButton")
+            for state in ([], ["active"], ["pressed"], ["disabled"])
+        ] + [
+            ("TEntry", [], "foreground", "fieldbackground", 4.5),
+            ("TEntry", ["disabled"], "foreground", "fieldbackground", 4.5),
+            ("TCombobox", ["readonly"], "foreground", "fieldbackground", 4.5),
+            ("TCombobox", ["focus"], "selectforeground", "selectbackground", 4.5),
+            ("TCheckbutton", [], "foreground", "background", 4.5),
+            ("Treeview", [], "foreground", "fieldbackground", 4.5),
+            ("Treeview", ["selected"], "foreground", "background", 4.5),
+            ("Treeview.Heading", [], "foreground", "background", 4.5),
+            ("Treeview.Heading", ["active"], "foreground", "background", 4.5),
+            ("Treeview.Heading", ["pressed"], "foreground", "background", 4.5),
+            ("TNotebook.Tab", [], "foreground", "background", 4.5),
+            ("TNotebook.Tab", ["active"], "foreground", "background", 4.5),
+            ("TNotebook.Tab", ["selected"], "foreground", "background", 4.5),
+        ]
+        for name in theme.PRESETS:
+            style = theme.apply(self.root, name)
+            for style_name, state, fg_option, bg_option, minimum in checks:
+                with self.subTest(name=name, style=style_name, state=state):
+                    fg = _hex(self.root, style.lookup(style_name, fg_option, state))
+                    bg = _hex(self.root, style.lookup(style_name, bg_option, state))
+                    self.assertGreaterEqual(theme.contrast(fg, bg), minimum, f"{fg} on {bg}")
+            with self.subTest(name=name, check="window bg"):
+                self.assertGreaterEqual(theme.contrast(theme.get(name)["TEXT"], _hex(self.root, self.root.cget("background"))), 4.5)
+
+    def test_fallback_family_is_the_original_system_font(self):
+        original = tkfont.nametofont("TkDefaultFont", root=self.root).actual("family")
+        theme.apply(self.root, "dispatch")
+        self.assertEqual(theme._system_default_family, original)
+        # A second apply must not mistake the theme's own family for the system default.
+        theme.apply(self.root, "bus")
+        self.assertEqual(theme._system_default_family, original)
+
     def test_apply_unknown_falls_back_to_dispatch(self):
         theme.apply(self.root, "nope")
         self.assertEqual(self.root.cget("background").upper(), "#F6F1E7")
@@ -142,6 +262,19 @@ class ApplyTests(unittest.TestCase):
         theme.apply(self.root, "bus")
         family = theme.font("body")[0]
         self.assertIn(family.lower(), [f.lower() for f in tkfont.families(self.root)])
+
+
+def _hex(root: tk.Misc, color: str) -> str:
+    """Normalize any Tk color (name or hex) to uppercase #RRGGBB."""
+    red, green, blue = (value // 257 for value in root.winfo_rgb(str(color)))
+    return f"#{red:02X}{green:02X}{blue:02X}"
+
+
+def _font(root: tk.Misc, spec) -> tuple:
+    """Turn a ttk font lookup into (family, size[, 'bold']) for comparison."""
+    actual = tkfont.Font(root=root, font=spec)
+    family, size, weight = actual.cget("family"), actual.cget("size"), actual.cget("weight")
+    return (family, size, "bold") if weight == "bold" else (family, size)
 
 
 def _colors(state_map) -> list[str]:
