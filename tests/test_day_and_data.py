@@ -56,6 +56,28 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
+# Files compared byte for byte; everything else is text and compared line by line.
+BINARY_SUFFIXES = {".png"}
+
+
+def same_file(made: Path, committed: Path) -> bool:
+    """True when two files hold the same content. Text compares line by line, so LF and CRLF match."""
+    if not committed.is_file():
+        return False
+    if made.suffix.lower() in BINARY_SUFFIXES:
+        return made.read_bytes() == committed.read_bytes()
+    return made.read_bytes().decode("utf-8").splitlines() == committed.read_bytes().decode("utf-8").splitlines()
+
+
+def differing_files(made_root: Path, committed_root: Path) -> list[str]:
+    """Return every file under made_root whose copy under committed_root is missing or different."""
+    return [
+        str(committed_root / made.relative_to(made_root))
+        for made in sorted(made_root.rglob("*"))
+        if made.is_file() and not same_file(made, committed_root / made.relative_to(made_root))
+    ]
+
+
 class ClockAndFeedTests(unittest.TestCase):
     def test_clock_and_feed(self):
         clock = SimClock(date(2026, 7, 28), time(7, 0))
@@ -142,10 +164,35 @@ class GeneratorTests(unittest.TestCase):
     def test_committed_data_is_what_the_generator_makes(self):
         with tempfile.TemporaryDirectory() as tmp:
             make_sample_data.main(Path(tmp), seed=201, check=False)
-            for made in sorted(Path(tmp).rglob("*")):
-                if made.is_file():
-                    committed = DATA / made.relative_to(tmp)
-                    self.assertEqual(made.read_bytes(), committed.read_bytes(), str(committed))
+            self.assertEqual(differing_files(Path(tmp), DATA), [])
+
+    def test_the_data_check_ignores_line_endings(self):
+        """A Windows checkout can turn LF into CRLF; that must not count as the data having changed."""
+        with tempfile.TemporaryDirectory() as made, tempfile.TemporaryDirectory() as crlf:
+            make_sample_data.main(Path(made), seed=201, check=False)
+            for path in sorted(Path(made).rglob("*")):
+                if path.is_file():
+                    copy = Path(crlf) / path.relative_to(made)
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    copy.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+            day = Path("sample") / "clean_day" / "day.json"
+            self.assertNotEqual((Path(crlf) / day).read_bytes(), (Path(made) / day).read_bytes())
+            self.assertEqual(differing_files(Path(made), Path(crlf)), [])
+
+    def test_the_data_check_still_sees_a_real_change(self):
+        with tempfile.TemporaryDirectory() as made, tempfile.TemporaryDirectory() as edited:
+            make_sample_data.main(Path(made), seed=201, check=False)
+            make_sample_data.main(Path(edited), seed=201, check=False)
+            day = Path(edited) / "sample" / "clean_day" / "day.json"
+            day.write_text(day.read_text(encoding="utf-8").replace("clean_day", "other_day"), encoding="utf-8")
+            self.assertEqual(differing_files(Path(made), Path(edited)), [str(day)])
+
+    def test_the_generator_writes_unix_line_endings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_sample_data.main(Path(tmp), seed=201, check=False)
+            for path in sorted(Path(tmp).rglob("*")):
+                if path.is_file() and path.suffix.lower() not in BINARY_SUFFIXES:
+                    self.assertNotIn(b"\r\n", path.read_bytes(), str(path))
 
 
 class ReferenceTests(unittest.TestCase):

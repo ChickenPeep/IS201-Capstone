@@ -1,0 +1,14 @@
+# Text files are stored and checked out with Unix line endings on every machine,
+# so the generated sample data matches the committed copy byte for byte (Windows included).
+* text=auto eol=lf
+
+# Binary files: never touch line endings.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.db binary
+*.sqlite binary
+*.xlsx binary

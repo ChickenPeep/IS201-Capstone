@@ -44,7 +44,7 @@ def run(day_folder: Path, out_root: Path = RUNS_FOLDER,
 
     orders, errors, _rejected = read_day_orders(day)
     if errors:
-        (run_folder / INTAKE_ERRORS_FILE).write_text("\n".join(errors) + "\n", encoding="utf-8")
+        (run_folder / INTAKE_ERRORS_FILE).write_text("\n".join(errors) + "\n", encoding="utf-8", newline="\n")
 
     settings = load_settings(Path(reference_folder) / "settings.json")
     with Store(run_folder / DB_FILE) as store:

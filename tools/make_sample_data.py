@@ -12,7 +12,6 @@ import csv
 import json
 import math
 import random
-import shutil
 import sys
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -197,7 +196,7 @@ def write_day_json(folder: Path, name: str) -> None:
     """Write a day's day.json: its name, the operating date and the start and end of the simulated day."""
     folder.mkdir(parents=True, exist_ok=True)
     data = {"name": name, "operating_date": OPERATING_DATE.isoformat(), "start": DAY_START, "end": DAY_END}
-    (folder / "day.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    (folder / "day.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def business_days(start: date, end: date) -> list[date]:
@@ -423,7 +422,9 @@ def write_reference(rng: random.Random, folder: Path) -> None:
     write_csv(folder / "rate_table.csv", EXPECTED_COLUMNS["rate_table.csv"], build_rates())
     write_csv(folder / "order_history.csv", HISTORY_COLUMNS, build_history(rng, ship_to))
     if not (folder / "settings.json").exists():
-        shutil.copyfile(SETTINGS_SOURCE, folder / "settings.json")
+        # Copied as text with Unix line endings, so a Windows checkout's CRLF never leaks into the output.
+        text = SETTINGS_SOURCE.read_text(encoding="utf-8")
+        (folder / "settings.json").write_text(text, encoding="utf-8", newline="\n")
 
 
 # ---------------------------------------------------------------- orders
@@ -1075,6 +1076,7 @@ def make_problem_files(rng: random.Random, maker: SampleMaker, folder: Path) -> 
     (folder / "orders_notes.txt").write_text(
         f"Call {school} back about the extra desks.\nThis is a note, not an order file.\n",
         encoding="utf-8",
+        newline="\n",
     )
     drafts = bad_cells + [original, copy]
     keys = [d.key(order_id) for d, order_id in zip(drafts, order_ids(drafts))]

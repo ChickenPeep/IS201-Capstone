@@ -436,7 +436,7 @@ def build_report(store: Store, out_dir: Path, settings: Settings | None = None) 
     lines = [summary_text(summary)]
     if summary.operating_date is not None:
         lines.append(f"Operating date: {summary.operating_date.isoformat()}")
-    with open(out_dir / SUMMARY_FILE, "w", encoding="utf-8") as handle:
+    with open(out_dir / SUMMARY_FILE, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(lines) + "\n")
 
     _write_csv(bookings_frame(store), out_dir / BOOKINGS_FILE)

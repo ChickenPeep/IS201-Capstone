@@ -47,7 +47,7 @@ def tearDownModule() -> None:
     """Write docs/testing-evidence.md once all three scenarios have run, then remove the scratch folder."""
     try:
         if all(name in DAY_RESULTS for name in SCENARIOS):
-            EVIDENCE_FILE.write_text(evidence_markdown(), encoding="utf-8")
+            EVIDENCE_FILE.write_text(evidence_markdown(), encoding="utf-8", newline="\n")
     finally:
         if _tmp is not None:
             _tmp.cleanup()
