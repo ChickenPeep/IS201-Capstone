@@ -27,6 +27,8 @@ class Toast:
     def __init__(self, root: tk.Misc):
         """Prepare a toast for this window; nothing is shown until show()."""
         self.root = root
+        # The timer the animation runs on; tests swap in a fake one so they never wait on real time.
+        self.schedule, self.unschedule = root.after, root.after_cancel
         self.window: tk.Toplevel | None = None
         self.canvas: tk.Canvas | None = None
         self.pending: str | None = None  # id of the next scheduled step, or None when idle
@@ -50,7 +52,7 @@ class Toast:
         self._target = (width, height, right - width, bottom - height)
         if drawing.REDUCED_MOTION:
             self._place(0, 1.0)
-            self.pending = self.root.after(self.HOLD_MS, self._hide)
+            self.pending = self.schedule(self.HOLD_MS, self._hide)
             return
         self._place(self.RISE, 0.0)
         self._step(0, entering=True)
@@ -65,7 +67,7 @@ class Toast:
         """Cancel the next scheduled step, if any."""
         if self.pending is not None:
             try:
-                self.root.after_cancel(self.pending)
+                self.unschedule(self.pending)
             except tk.TclError:
                 pass  # the window is already being torn down
             self.pending = None
@@ -88,9 +90,9 @@ class Toast:
             eased = progress ** 2  # ease in: gentle start, quick exit
             self._place(self.RISE * eased, 1 - eased)
         if frame < frames:
-            self.pending = self.root.after(self.FRAME_MS, self._step, frame + 1, entering)
+            self.pending = self.schedule(self.FRAME_MS, self._step, frame + 1, entering)
         elif entering:
-            self.pending = self.root.after(self.HOLD_MS, self._step, 0, False)
+            self.pending = self.schedule(self.HOLD_MS, self._step, 0, False)
         else:
             self._hide()
 

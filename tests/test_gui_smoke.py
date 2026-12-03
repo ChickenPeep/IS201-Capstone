@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from freight_desk.gui import decision, dialogs, drawing, parts, theme, widgets
+from freight_desk.gui import decision, dialogs, drawing, parts, theme, widgets, wording
 from freight_desk.gui import format as fmt
 from freight_desk.gui.desk import Desk
 from freight_desk.models import HELD, NEEDS_YOU
@@ -134,7 +134,7 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(self.desk.store.get_order(order_id).status, HELD)
         self.assertNotIn(order_id, queue.cards)
         self.assertEqual(self.window.toast.text, "PO 9900077 is on hold")
-        self.assertIs(self.root.focus_get(), queue.list.canvas)
+        self.assertIs(queue.list.canvas.focus_lastfor(), queue.list.canvas)  # true whether or not the app is active
 
     def test_keyboard_actions_wait_out_the_lockout(self):
         order_id = self._queue_one()
@@ -170,6 +170,8 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(self.desk.store.get_order(first).status, HELD)
         self.assertEqual(queue.selected, second)
         self.assertEqual(queue.options[1]["label"], "Hold")  # so key 2 means Hold for the second order too
+        self.root.focus_force()  # Tk routes a generated key to the focused window, so make this app the active one
+        queue.list.canvas.focus_set()
         queue.list.canvas.event_generate("<Key-2>")  # the same key, pressed straight away
         self._pump(0.05)
         self.assertEqual(self.desk.store.get_order(second).status, NEEDS_YOU)
@@ -226,11 +228,16 @@ class WindowSmokeTests(unittest.TestCase):
         (self.desk.paths.inbox / "morning.csv").write_text("po_number\n1\n", encoding="utf-8")
         self.window.check_inbox()
         self.assertTrue(self.window.banner.visible)
+        self.assertEqual(self.window.banner.heading, wording.INBOX_UNMOVABLE)
         self.assertIn("morning.csv", self.window.banner.lines[0])
         self.assertIsNotNone(self.window._inbox_job)
-        with mock.patch.object(self.desk, "poll_inbox", side_effect=RuntimeError("boom")):
-            with self.assertRaises(RuntimeError):
-                self.window.check_inbox()
+
+    def test_an_unexpected_inbox_failure_shows_a_plain_banner_and_keeps_watching(self):
+        with mock.patch.object(self.desk, "poll_inbox", side_effect=RuntimeError("boom in sqlite")), \
+                self.assertLogs("freight_desk", level="ERROR"):
+            self.window.check_inbox()
+        self.assertEqual(self.window.banner.heading, wording.INBOX_STOPPED)
+        self.assertNotIn("boom", " ".join(self.window.banner.lines))
         self.assertIsNotNone(self.window._inbox_job)  # still watching
 
     def test_a_failed_report_save_goes_to_the_banner(self):
@@ -272,8 +279,7 @@ class WindowSmokeTests(unittest.TestCase):
         for _ in range(12):
             self.window.demo_tick()
         booked = [o.order_id for o in self.desk.store.orders() if o.carrier_id == "FOXV"]
-        if not booked:
-            self.skipTest("clean_day booked nothing with Fox Valley by now")
+        self.assertTrue(booked, "clean_day books Fox Valley within 12 steps; without that this test proves nothing")
         self.window.show("orders")
         self.window.orders.search_var.set("Fox Valley")
         self.window.orders._search_now()

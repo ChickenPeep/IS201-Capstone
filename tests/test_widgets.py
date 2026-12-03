@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import time
 import tkinter as tk
 import unittest
 from pathlib import Path
@@ -10,6 +9,33 @@ from freight_desk.gui import drawing, theme, widgets
 
 WIDGETS_SOURCE = Path(widgets.__file__)
 
+
+
+class FakeTimer:
+    """Stands in for Tk's after(): records each scheduled step, and run() plays them in order without waiting."""
+
+    def __init__(self):
+        self.jobs: dict[str, tuple] = {}
+        self.delays: list[int] = []
+        self._next = 0
+
+    def after(self, ms, callback, *args):
+        self._next += 1
+        job = f"fake{self._next}"
+        self.jobs[job] = (callback, args)
+        self.delays.append(ms)
+        return job
+
+    def after_cancel(self, job):
+        self.jobs.pop(job, None)
+
+    def run(self, steps: int = 10_000):
+        for _ in range(steps):
+            if not self.jobs:
+                return
+            job = min(self.jobs, key=lambda name: int(name[4:]))
+            callback, args = self.jobs.pop(job)
+            callback(*args)
 
 class SourceTests(unittest.TestCase):
     def test_no_color_literals_in_widgets(self):
@@ -289,15 +315,13 @@ class WidgetTests(unittest.TestCase):
     def test_destroying_the_toast_window_mid_animation_is_quiet(self):
         errors = []
         self.root.report_callback_exception = lambda *details: errors.append(details)
-        toast = widgets.Toast(self.root)
+        toast, timer = self._toast_on_fake_timer()
         toast.show("Booked with Fox Valley LTL", kind="ok")
-        self.root.update()
+        timer.run(steps=3)  # part-way through the slide in
         for child in self.root.winfo_children():  # what a screen rebuild does
             child.destroy()
-        deadline = time.monotonic() + 0.4
-        while time.monotonic() < deadline:
-            self.root.update()
-            time.sleep(0.01)
+        self.root.update()
+        timer.run()
         self.assertEqual(errors, [])
         self.assertIsNone(toast.pending)
         self.assertIsNone(toast.window)
@@ -305,17 +329,20 @@ class WidgetTests(unittest.TestCase):
         self.assertIsNotNone(toast.window)
 
     def test_toast_schedules_its_own_removal(self):
-        toast = widgets.Toast(self.root)
-        toast.FADE_MS, toast.HOLD_MS = 30, 60
+        toast, timer = self._toast_on_fake_timer()
         toast.show("Booked with Fox Valley LTL", kind="ok")
         self.assertTrue(toast.pending)
         self.assertEqual(toast.window.state(), "normal")
-        deadline = time.monotonic() + 2.0
-        while toast.pending and time.monotonic() < deadline:
-            self.root.update()
-            time.sleep(0.01)
+        timer.run()  # every frame of the slide in, the hold, and the slide out, without waiting on real time
         self.assertFalse(toast.pending)
         self.assertIsNone(toast.window, "the banner window is gone once it has left")
+        self.assertIn(widgets.Toast.HOLD_MS, timer.delays)
+
+    def _toast_on_fake_timer(self):
+        """Return a Toast whose animation runs on a FakeTimer, and the timer."""
+        toast, timer = widgets.Toast(self.root), FakeTimer()
+        toast.schedule, toast.unschedule = timer.after, timer.after_cancel
+        return toast, timer
 
     def test_toast_height_sits_on_the_8px_grid(self):
         toast = widgets.Toast(self.root)
