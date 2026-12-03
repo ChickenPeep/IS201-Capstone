@@ -181,5 +181,58 @@ class WeightRuleTests(unittest.TestCase):
         self.assertIn("4.2", message)
 
 
+    # ------------------------------------------------------------ fix round 1: rulings 12 and 13
+
+    def test_slip_and_whole_pallets_both_fit_is_set_aside_decimal_high(self):
+        # 6000 lb on 1 pallet: a missing decimal (600 lb) or 10 pallets. Two provable readings: never guess.
+        order, outcome = self.run_checks(pallets=1, weight_lb=6000.0)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(codes(outcome.unresolved), ["WEIGHT_PALLET_MISMATCH"])
+        self.assertEqual((order.weight_lb, order.pallets), (6000.0, 1))
+        message = outcome.unresolved[0].message
+        self.assertIn("10 pallets", message)
+        self.assertIn("600 lb", message)
+
+    def test_slip_and_whole_pallets_both_fit_is_set_aside_decimal_low(self):
+        order, outcome = self.run_checks(pallets=10, weight_lb=600.0)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(codes(outcome.unresolved), ["WEIGHT_PALLET_MISMATCH"])
+        self.assertEqual((order.weight_lb, order.pallets), (600.0, 10))
+
+    def test_slip_and_whole_pallets_both_fit_is_set_aside_kg(self):
+        order, outcome = self.run_checks(pallets=2, weight_lb=550.0)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(codes(outcome.unresolved), ["WEIGHT_PALLET_MISMATCH"])
+        self.assertEqual((order.weight_lb, order.pallets), (550.0, 2))
+
+    def test_decimal_still_fixed_when_pallet_reading_is_over_ltl_limit(self):
+        # 18000 lb ÷ 600 = 30 pallets, more than a shared truck takes, so the decimal is the only reading.
+        order, outcome = self.run_checks(pallets=3, weight_lb=18000.0)
+        self.assertEqual(codes(outcome.fixes), ["WEIGHT_DECIMAL"])
+        self.assertEqual(order.weight_lb, 1800.0)
+
+    def test_pallets_missing_not_derived_above_ltl_limit(self):
+        order, outcome = self.run_checks(pallets=None, weight_lb=18000.0)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(codes(outcome.unresolved), ["PALLETS_MISSING"])
+        self.assertIsNone(order.pallets)
+
+    def test_mismatch_not_fixed_to_count_above_ltl_limit(self):
+        # 6600 lb on 3 pallets: 11 whole pallets, over the 10-pallet limit, so not proof.
+        order, outcome = self.run_checks(pallets=3, weight_lb=6600.0)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(codes(outcome.unresolved), ["WEIGHT_PALLET_MISMATCH"])
+        self.assertEqual(order.pallets, 3)
+
+    def test_whole_pallet_boundary(self):
+        # 3060 lb ÷ 600 = 5.10 pallets (exactly 0.10 from 5): fixed. 3066 lb = 5.11: not proof.
+        order, outcome = self.run_checks(pallets=3, weight_lb=3060.0)
+        self.assertEqual(codes(outcome.fixes), ["WEIGHT_PALLET_MISMATCH"])
+        self.assertEqual(order.pallets, 5)
+        order, outcome = self.run_checks(pallets=3, weight_lb=3066.0)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(codes(outcome.unresolved), ["WEIGHT_PALLET_MISMATCH"])
+        self.assertEqual(order.pallets, 3)
+
 if __name__ == "__main__":
     unittest.main()

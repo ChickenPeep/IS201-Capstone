@@ -26,7 +26,7 @@ LB_PER_KG = 2.20462
 _SLIPS = (
     (10.0, WEIGHT_DECIMAL, 0.1, "a misplaced decimal point"),
     (0.1, WEIGHT_DECIMAL, 10.0, "a misplaced decimal point"),
-    (KG_PER_LB, WEIGHT_UNITS, LB_PER_KG, "the weight was entered in kg (1 kg = 2.20462 lb)"),
+    (KG_PER_LB, WEIGHT_UNITS, LB_PER_KG, "the weight entered in kg (1 kg = 2.20462 lb)"),
 )
 
 
@@ -68,13 +68,24 @@ def _product_line(product: Product) -> str:
     return f"product list: {product.sku} is {_lb(product.lb_per_pallet)} per pallet"
 
 
+def _pallets(count: int) -> str:
+    """Write a pallet count with the right noun, e.g. '1 pallet', '10 pallets'."""
+    return f"{count} pallet" if count == 1 else f"{count} pallets"
+
+
 def _whole_pallets(weight: float, product: Product, ctx: Context) -> int | None:
-    """Return the whole pallet count this weight proves (within pallet_round_tolerance of a pallet), else None."""
+    """Return the whole pallet count this weight proves (within pallet_round_tolerance of a pallet, 1 to ltl_max_pallets), else None."""
     count = weight / product.lb_per_pallet
     whole = round(count)
-    if whole >= 1 and abs(count - whole) <= ctx.settings.pallet_round_tolerance:
-        return whole
+    if 1 <= whole <= ctx.settings.ltl_max_pallets and abs(count - whole) <= ctx.settings.pallet_round_tolerance:
+        return whole  # a count over the shared-truck limit is not proof of anything
     return None
+
+
+def _other_pallet_count(order: Order, product: Product, ctx: Context) -> int | None:
+    """Return a provable whole pallet count for the order's weight that differs from the pallets entered, else None."""
+    whole = _whole_pallets(order.weight_lb, product, ctx)
+    return whole if whole is not None and whole != order.pallets else None
 
 
 def _find_slip(ratio: float, ctx: Context) -> tuple[float, str, float, str] | None:
@@ -188,6 +199,15 @@ def _check_ratio(order: Order, ctx: Context) -> Failure | None:
     if abs(ratio - 1) <= ctx.settings.weight_band:
         return None
     slip = _find_slip(ratio, ctx)
+    other = _other_pallet_count(order, product, ctx)
+    if slip is not None and other is not None:
+        # Two readings each backed by the product list: a slip in the weight, or a wrong pallet count. Never guess.
+        corrected = round(order.weight_lb * slip[2], 1)
+        return Failure(
+            WEIGHT_PALLET_MISMATCH, "pallets",
+            f"Weight and pallets disagree: {_lb(order.weight_lb)} fits {_pallets(other)} of {product.sku}, "
+            f"or {_pallets(order.pallets)} weighing {_lb(corrected)} if it is {slip[3]}",
+        )
     if slip is not None:
         return Failure(
             slip[1], "weight_lb",
@@ -210,15 +230,15 @@ def _fix_slip(order: Order, ctx: Context) -> Fix | None:
     expected = _expected(order, product)
     ratio = order.weight_lb / expected
     slip = _find_slip(ratio, ctx)
-    if slip is None:
-        return None
+    if slip is None or _other_pallet_count(order, product, ctx) is not None:
+        return None  # no slip, or a wrong pallet count explains the weight just as well
     _target, code, multiplier, explanation = slip
     corrected = round(order.weight_lb * multiplier, 1)
     return Fix(
         code, "weight_lb", order.weight_lb, corrected,
         [
             f"{_product_line(product)}, so {order.pallets} pallets should weigh about {_lb(expected)}",
-            f"the entered {_lb(order.weight_lb)} is {_times(ratio)} that: {explanation}",
+            f"the entered {_lb(order.weight_lb)} is {_times(ratio)} that, which points to {explanation}",
         ],
     )
 
@@ -228,9 +248,9 @@ def _fix_mismatch(order: Order, ctx: Context) -> Fix | None:
     product = _product(order, ctx)
     if product is None or not _has_weight(order) or not _has_pallets(order):
         return None
-    whole = _whole_pallets(order.weight_lb, product, ctx)
-    if whole is None or whole == order.pallets:
-        return None
+    whole = _other_pallet_count(order, product, ctx)
+    if whole is None or _find_slip(order.weight_lb / _expected(order, product), ctx) is not None:
+        return None  # no provable count, or a decimal/kg slip explains the weight just as well
     count = order.weight_lb / product.lb_per_pallet
     return Fix(
         WEIGHT_PALLET_MISMATCH, "pallets", order.pallets, whole,
