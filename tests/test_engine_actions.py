@@ -121,6 +121,54 @@ class ActionTests(unittest.TestCase):
         self.assertEqual((order.street, order.city, order.zip), ("1200 OAK ST", "OSHKOSH", "54901"))
         self.assertEqual(order.status, BOOKED)
 
+    def test_editing_the_address_drops_address_confirmations(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        engine.confirm("10001", "ADDR_NEW_DESTINATION")
+        self.assertEqual(self.store.get_order("10001").status, BOOKED)
+        engine.edit_field("10001", "street", "700 Elm St")  # another address this customer never used
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, NEEDS_YOU)
+        self.assertEqual(order.reason_code, "ADDR_NEW_DESTINATION")
+        self.assertNotIn("ADDR_NEW_DESTINATION", order.confirmed)
+        self.assertEqual(self.store.bookings(), [])
+
+    def test_editing_the_weight_keeps_address_confirmations(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        engine.confirm("10001", "ADDR_NEW_DESTINATION")
+        engine.edit_field("10001", "weight_lb", "1750")
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, BOOKED)
+        self.assertEqual(order.weight_lb, 1750.0)
+        self.assertIn("ADDR_NEW_DESTINATION", order.confirmed)
+
+    def test_each_edit_clears_only_its_own_family(self):
+        engine = self.engine()
+        engine.ingest([make_order(due_date=date(2026, 7, 20))])
+        engine.tick()
+        families = {"ADDR_NEW_DESTINATION", "CUSTOMER_UNKNOWN", "WEIGHT_UNITS", "SKU_UNKNOWN",
+                    "SHIP_DATE_PAST", "DUPLICATE_PO"}
+        order = self.store.get_order("10001")
+        order.confirmed = set(families)
+        self.store.save_order(order)
+        engine.edit_field("10001", "due_date", "2026-08-20")
+        self.assertEqual(self.store.get_order("10001").confirmed, families - {"SHIP_DATE_PAST"})
+        engine.edit_field("10001", "sku", "PAP-100")
+        self.assertEqual(self.store.get_order("10001").confirmed,
+                         {"ADDR_NEW_DESTINATION", "CUSTOMER_UNKNOWN", "DUPLICATE_PO"})
+        engine.edit_field("10001", "customer_id", "C001")
+        self.assertEqual(self.store.get_order("10001").confirmed, {"DUPLICATE_PO"})
+
+    def test_every_rule_code_belongs_to_one_edit_family(self):
+        from freight_desk import engine as engine_module
+        from freight_desk.rules import address, dates_rules, weight
+        for module in (address, weight, dates_rules):
+            codes = {v for k, v in vars(module).items() if isinstance(v, str) and v == k}
+            for code in codes:
+                owners = [fields for fields, family in engine_module.CONFIRMATION_FAMILIES if code in family]
+                self.assertEqual(len(owners), 1, code)
+
     def test_edit_to_unreadable_value_changes_nothing(self):
         engine = self.engine()
         engine.ingest([make_order(weight_lb=None)])
@@ -169,7 +217,7 @@ class ActionTests(unittest.TestCase):
         ship = date.fromisoformat(pick["ship_date"])
         for _ in range(5):
             self.store.take(pick["carrier_id"], ship)
-        with self.assertRaisesRegex(ValueError, "carrier full"):
+        with self.assertRaisesRegex(ValueError, "^Carrier full: "):
             engine.choose_carrier("10001", pick["carrier_id"])
         self.assertEqual(self.store.get_order("10001").status, NEEDS_YOU)
         self.assertEqual(self.store.bookings(), [])
@@ -309,20 +357,46 @@ class ActionTests(unittest.TestCase):
         self.assertEqual((book["action"], book["args"]), ("confirm", {"code": "ADDR_NEW_DESTINATION"}))
 
     def test_options_for_carriers_use_names_and_money(self):
-        engine = self.engine(DeclineAll())
+        # A 0% cap means only the cheapest carrier was offered the order (and declined it).
+        engine = self.engine(DeclineAll(), Settings(coordinator_name="Dana", price_cap_pct=0.0))
         engine.ingest([make_order()])
         engine.tick()
         order = self.store.get_order("10001")
+        cheapest, second, _third = order.options
         options = engine.options_for("10001")
         carrier_options = [o for o in options if o["action"] == "choose_carrier"]
-        self.assertEqual(len(carrier_options), len(order.options))
-        cheapest = order.options[0]
-        self.assertEqual(carrier_options[0]["label"], f"Book {cheapest['carrier_name']} ${cheapest['price']:,.2f}")
-        self.assertEqual(carrier_options[0]["args"], {"carrier_id": cheapest["carrier_id"]})
+        self.assertEqual(len(carrier_options), 3)
         self.assertIs(options[0], carrier_options[0])
+        self.assertEqual(options[0]["label"], f"Book {second['carrier_name']} ${second['price']:,.2f}")
+        self.assertEqual(options[0]["args"], {"carrier_id": second["carrier_id"]})
         self.assertTrue(options[0].get("primary"))
         for option in carrier_options:
             self.assertNotIn(option["args"]["carrier_id"], option["label"])
+
+    def test_a_carrier_that_declined_is_labelled_and_never_primary(self):
+        engine = self.engine(DeclineAll(), Settings(coordinator_name="Dana", price_cap_pct=0.0))
+        engine.ingest([make_order()])
+        engine.tick()
+        cheapest = self.store.get_order("10001").options[0]
+        carrier_options = [o for o in engine.options_for("10001") if o["action"] == "choose_carrier"]
+        declined = carrier_options[-1]  # listed after every carrier that hasn't said no
+        self.assertEqual(declined["args"], {"carrier_id": cheapest["carrier_id"]})
+        self.assertEqual(declined["label"],
+                         f"Book {cheapest['carrier_name']} ${cheapest['price']:,.2f} (declined earlier)")
+        self.assertFalse(declined.get("primary"))
+        self.assertEqual(sum(1 for o in carrier_options if "declined earlier" in o["label"]), 1)
+
+    def test_when_every_carrier_declined_none_is_primary(self):
+        engine = self.engine(DeclineAll())
+        engine.ingest([make_order()])
+        engine.tick()
+        options = engine.options_for("10001")
+        carrier_options = [o for o in options if o["action"] == "choose_carrier"]
+        self.assertEqual(len(carrier_options), 3)
+        self.assertTrue(all(o["label"].endswith(" (declined earlier)") for o in carrier_options))
+        self.assertFalse(any(o.get("primary") for o in carrier_options))
+        [primary] = [o for o in options if o.get("primary")]
+        self.assertEqual(primary["action"], "edit_field")
 
     def test_options_for_a_held_order_offer_release(self):
         engine = self.engine()

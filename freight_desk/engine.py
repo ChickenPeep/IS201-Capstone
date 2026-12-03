@@ -18,6 +18,7 @@ from freight_desk.intake import REQUIRED_COLUMNS, parse_field, parse_weight
 from freight_desk.models import BOOKED, CANCELLED, DROPPED, HELD, NEEDS_YOU, NEW, READY, Fix, Order, Quote
 from freight_desk.pricing import needs_liftgate, quote
 from freight_desk.reference import Reference
+from freight_desk.rules import address, dates_rules, weight
 from freight_desk.rules.address import ADDR_NEW_DESTINATION, ADDR_ZIP_WRONG, ADDRESS_FIELDS
 from freight_desk.rules.runner import run_order_checks
 from freight_desk.settings import Settings
@@ -104,6 +105,25 @@ EDIT_HINTS = {
     "ship_date": "The ship date must be a date, like 2026-08-03 or 8/3/2026",
     "due_date": "The due date must be a date, like 2026-08-20 or 8/20/2026",
 }
+
+# Which confirmations an edit takes back: changing a field re-opens the problems about that part of the order.
+CONFIRMATION_FAMILIES = (
+    (
+        {"street", "city", "state", "zip", "customer_id"},
+        {address.CUSTOMER_UNKNOWN, address.ADDR_MISSING_FIELD, address.ADDR_CITY_MISSPELLED,
+         address.ADDR_ZIP_WRONG, address.ADDR_STREET_MISSPELLED, address.ADDR_NEW_DESTINATION},
+    ),
+    (
+        {"weight_lb", "pallets", "sku"},
+        {weight.SKU_UNKNOWN, weight.WEIGHT_MISSING, weight.PALLETS_MISSING, weight.WEIGHT_DECIMAL,
+         weight.WEIGHT_UNITS, weight.WEIGHT_PALLET_MISMATCH, weight.TOO_BIG_FOR_LTL},
+    ),
+    (
+        {"ship_date", "due_date"},
+        {dates_rules.SHIP_DATE_MISSING, dates_rules.SHIP_DATE_PAST, dates_rules.DUE_DATE_MISSING,
+         dates_rules.DATES_BACKWARDS},
+    ),
+)
 
 # Statuses no coordinator action can change.
 CLOSED = {CANCELLED: "This order is cancelled", DROPPED: "This order was dropped as an identical copy"}
@@ -545,8 +565,14 @@ class Engine:
         setattr(order, field, value)
         clean_order(order)  # the same clean-up an arriving order gets
         after = getattr(order, field)
-        self._decide(order, "edit_field", f"Changed the {label}: {_show(before)} → {_show(after)}",
-                     {"field": field, "before": before, "after": after})
+        reopened = sorted(code for fields, family in CONFIRMATION_FAMILIES if field in fields
+                          for code in family & order.confirmed)
+        detail = f"Changed the {label}: {_show(before)} → {_show(after)}"
+        if reopened:
+            detail += "; earlier OKs for this part of the order no longer apply"
+        self._decide(order, "edit_field", detail,
+                     {"field": field, "before": before, "after": after, "reopened": reopened})
+        order.confirmed -= set(reopened)
         self._reprocess(order)
 
     def choose_carrier(self, order_id: str, carrier_id: str) -> None:
@@ -566,7 +592,7 @@ class Engine:
             raise ValueError(self._unpriceable_line(order)) from exc
         reason = excluded.get(carrier_id)
         if reason == NO_CAPACITY:
-            raise ValueError("carrier full")
+            raise ValueError(f"Carrier full: {name} has no slots left on {q.ship_date.isoformat()}")
         if reason is not None and reason != q.problem:  # only a late schedule is the coordinator's call to accept
             raise ValueError(f"{name} can't take this order: {reason}")
 
@@ -650,43 +676,55 @@ class Engine:
             raise KeyError(f"No order {order_id}")
         if order.status in CLOSED:
             return []
-        choices = []
+        choices, declined = [], []
         if order.status == HELD:
             choices.append(_choice("Release", "release"))
         elif order.status == NEEDS_YOU:
-            choices.extend(self._queue_choices(order))
-        choices.append(_choice("Edit a field…", "edit_field"))
+            choices, declined = self._queue_choices(order)
+        choices = choices + declined + [_choice("Edit a field…", "edit_field")]
         if order.status != HELD:
             choices.append(_choice("Hold", "hold"))
         choices.append(_choice("Cancel", "cancel"))
         if order.status in (NEEDS_YOU, HELD):
-            choices[0]["primary"] = True
+            # A carrier that already said no is never the recommended choice.
+            next(c for c in choices if not any(c is d for d in declined))["primary"] = True
         return choices
 
-    def _queue_choices(self, order: Order) -> list[dict]:
-        """Return the choices a "Needs you" reason offers, recommended first (edit, hold and cancel come later)."""
+    def _queue_choices(self, order: Order) -> tuple[list[dict], list[dict]]:
+        """Return a "Needs you" reason's choices, recommended first, and separately the carriers that declined it."""
         code, suggestion = order.reason_code, order.suggestion
         if code == FIX_UNDONE and suggestion:
             label = FIELD_LABELS.get(suggestion["field"], suggestion["field"])
             return [
                 _choice(f"Keep the {label} as {_show(suggestion['before'])}", "confirm", code=suggestion["code"]),
                 _choice(f"Use the fixed {label}, {_show(suggestion['after'])}", "accept_suggestion"),
-            ]
+            ], []
         if code == ADDR_NEW_DESTINATION:
             choices = [_choice("Book as ordered", "confirm", code=code)]
             if suggestion:
                 choices.append(_choice("Use suggested address", "accept_suggestion"))
-            return choices
+            return choices, []
         choices = [_choice("Use suggested fix", "accept_suggestion")] if suggestion else []
         if code == ADDR_ZIP_WRONG:
             if any(o.get("label") == AS_ORDERED and o.get("price") is not None for o in order.options):
                 choices.append(_choice("Book as ordered", "confirm", code=code))
-            return choices
+            return choices, []
+        said_no = self._declined_carriers(order.order_id)
+        declined = []
         for option in order.options:
             if option.get("carrier_id") and option.get("price") is not None:
                 label = f"Book {option['carrier_name']} {_money(option['price'])}"
-                choices.append(_choice(label, "choose_carrier", carrier_id=option["carrier_id"]))
-        return choices
+                if option["carrier_id"] in said_no:
+                    declined.append(_choice(f"{label} (declined earlier)", "choose_carrier",
+                                            carrier_id=option["carrier_id"]))
+                else:
+                    choices.append(_choice(label, "choose_carrier", carrier_id=option["carrier_id"]))
+        return choices, declined
+
+    def _declined_carriers(self, order_id: str) -> set[str]:
+        """Return the carriers that declined this order, read from its DECLINED timeline events."""
+        return {e["data"]["carrier_id"] for e in self.store.events(order_id)
+                if e["kind"] == DECLINED and e["data"] and e["data"].get("carrier_id")}
 
     def _open(self, order_id: str) -> Order:
         """Load an order a coordinator may act on; an unknown order raises KeyError, a cancelled or dropped one ValueError."""
