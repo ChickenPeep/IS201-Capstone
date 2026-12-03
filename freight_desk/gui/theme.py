@@ -203,8 +203,9 @@ def resolve_family(wanted: str, available, default: str) -> str:
 
 
 def _scale(family: str, mono: str, size: int) -> dict:
-    """Return the type scale (title, section, body, caption, mono) for one family and base size."""
+    """Return the type scale (display, title, section, body, caption, mono) for one family and base size."""
     return {
+        "display": (family, size + 15, "bold"),  # big KPI numbers
         "title": (family, size + 7, "bold"),
         "section": (family, size + 2, "bold"),
         "body": (family, size),
@@ -214,7 +215,7 @@ def _scale(family: str, mono: str, size: int) -> dict:
 
 
 def font(kind: str, name: str | None = None) -> tuple:
-    """Return a font tuple for title, section, body, caption or mono: the live window's with no name, the preset's own with one."""
+    """Return a font tuple for display, title, section, body, caption or mono: the live window's with no name, the preset's own with one."""
     if name is None:
         preset = get(_active["name"])
         family = _active["family"] or preset["FONT_FAMILY"]

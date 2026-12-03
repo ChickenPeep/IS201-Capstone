@@ -123,6 +123,10 @@ class FontTests(unittest.TestCase):
         mono = theme.font("mono", "dispatch")
         self.assertEqual(mono[1], 12)
 
+    def test_display_size_for_kpi_numbers(self):
+        self.assertEqual(theme.font("display", "dispatch"), ("Helvetica", 28, "bold"))
+        self.assertEqual(theme.font("display", "bus"), ("Verdana", 27, "bold"))
+
     def test_type_scale_follows_preset_size(self):
         self.assertEqual(theme.font("title", "bus"), ("Verdana", 19, "bold"))
         self.assertEqual(theme.font("caption", "bus"), ("Verdana", 10))

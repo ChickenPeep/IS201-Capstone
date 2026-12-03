@@ -9,6 +9,8 @@ from freight_desk.gui import theme
 
 REDUCED_MOTION = False  # True makes toasts appear and disappear at once, with no slide or fade
 
+# Spacing rule: gaps between components and panel padding are multiples of 8; spacing inside one
+# component (label to key cap, glyph to text, a pill's side padding) may take a 4px half-step (4, 12).
 CARD_RADIUS = 10
 BUTTON_RADIUS = 8
 FOCUS_GAP = 4  # clear margin around every Button that holds its focus ring, so focusing never moves the layout
@@ -49,12 +51,6 @@ def _bold(kind: str) -> tuple:
     """Return the theme font of this kind in bold, e.g. for button labels."""
     family, size = theme.font(kind)[:2]
     return (family, size, "bold")
-
-
-def _display_font() -> tuple:
-    """Return the big bold font for KPI numbers: eight points above the title size."""
-    family, size = theme.font("title")[:2]
-    return (family, size + 8, "bold")
 
 
 def _measure(widget: tk.Misc, font: tuple, text: str) -> int:
@@ -135,9 +131,9 @@ def pill_colors(kind: str, background: str, name: str | None = None) -> tuple[st
 class Card(tk.Frame):
     """A rounded SURFACE panel with a 1px border; put its contents in card.body."""
 
-    def __init__(self, parent: tk.Misc, padding: int = 16, **kwargs):
-        """Build the card; padding is the space between the border and card.body (at least 4 to clear the corners)."""
-        ground = _background_of(parent)
+    def __init__(self, parent: tk.Misc, padding: int = 16, ground: str | None = None, **kwargs):
+        """Build the card; padding is the space from border to card.body (at least 4), ground the color behind it."""
+        ground = ground or _background_of(parent)
         super().__init__(parent, background=ground, **kwargs)
         self._selected = False
         self._canvas = tk.Canvas(self, background=ground, highlightthickness=0, borderwidth=0, width=1, height=1)
@@ -173,11 +169,11 @@ class Card(tk.Frame):
 class Pill(tk.Canvas):
     """A fully rounded status chip with a soft tinted background and strong readable text."""
 
-    PAD_X = 10
+    PAD_X = 12  # equals the end radius of a 24px pill, so the text starts where the curve ends
 
-    def __init__(self, parent: tk.Misc, text: str, kind: str):
-        """Build the pill for one of PILL_KINDS."""
-        self._ground = _background_of(parent)
+    def __init__(self, parent: tk.Misc, text: str, kind: str, ground: str | None = None):
+        """Build the pill for one of PILL_KINDS; ground is the color behind it (default: the parent's)."""
+        self._ground = ground or _background_of(parent)
         super().__init__(parent, background=self._ground, highlightthickness=0, borderwidth=0)
         self._font = _bold("caption")
         self.text, self.kind = "", ""
@@ -205,29 +201,33 @@ class Button(tk.Canvas):
     """
 
     HEIGHT = 40       # visible shape; with the focus margin the widget is 48 tall
-    PAD_X = 16        # space between the shape's left edge and the label
+    PAD_X = 16        # space between the shape's left edge and the label (and the right edge without a cap)
     HINT_GAP = 12     # space between the label and the shortcut key cap
+    CAP_EDGE = 12     # space between the key cap and the shape's right edge
     CAP_HEIGHT = 20   # shortcut key cap
 
-    def __init__(self, parent: tk.Misc, text: str, kind: str = "primary", command=None, shortcut: str | None = None):
-        """Build the button; command runs on click release inside it, or on Space/Return while it has focus."""
+    def __init__(self, parent: tk.Misc, text: str, kind: str = "primary", command=None,
+                 shortcut: str | None = None, ground: str | None = None):
+        """Build the button; command runs on click release inside it, or once per Space/Return press while focused."""
         if kind not in BUTTON_KINDS:
             raise ValueError(f"Unknown button kind {kind!r}; use one of {', '.join(BUTTON_KINDS)}")
-        super().__init__(parent, background=_background_of(parent), highlightthickness=0, borderwidth=0,
+        super().__init__(parent, background=ground or _background_of(parent), highlightthickness=0, borderwidth=0,
                          takefocus=1, cursor=_hand_cursor(parent))
         self.kind, self.command, self.shortcut = kind, command, shortcut
         self._text = text
         self._font, self._hint_font = _bold("body"), theme.font("caption")
         self._enabled, self._hover, self._pressed, self._focused = True, False, False, False
         self._flash_job = None
+        self._keys_down: set[str] = set()  # keys held now, so autorepeat can't fire the command again
         self.fill = ""  # the shape's current fill color, kept for tests and for screens that want to match it
         self.bind("<Enter>", lambda _e: self._set_hover(True))
         self.bind("<Leave>", lambda _e: self._set_hover(False))
         self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<B1-Motion>", lambda e: self._set_hover(self._inside(e.x, e.y)))
         self.bind("<ButtonRelease-1>", self._on_release)
-        for key in ("<Return>", "<KP_Enter>", "<space>"):
-            self.bind(key, self._on_key)
+        for key in ("Return", "KP_Enter", "space"):
+            self.bind(f"<KeyPress-{key}>", self._on_key)
+            self.bind(f"<KeyRelease-{key}>", lambda e: self._keys_down.discard(e.keysym))
         self.bind("<FocusIn>", lambda _e: self._set_focus(True))
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         self.bind("<Configure>", self._redraw)
@@ -254,7 +254,7 @@ class Button(tk.Canvas):
     def set_enabled(self, enabled: bool) -> None:
         """Enable or disable the button; a disabled button ignores clicks and keys and leaves the Tab order."""
         self._enabled = bool(enabled)
-        self._pressed = False
+        self._pressed = self._hover = False
         self.configure(takefocus=1 if self._enabled else 0, cursor=_hand_cursor(self) if self._enabled else "")
         self._redraw()
 
@@ -277,8 +277,9 @@ class Button(tk.Canvas):
         self._redraw()
 
     def _set_focus(self, focused: bool) -> None:
-        """Record keyboard focus and repaint the focus ring."""
+        """Record keyboard focus and repaint the focus ring; a key released elsewhere no longer counts as held."""
         self._focused = focused
+        self._keys_down.clear()
         self._redraw()
 
     def _on_press(self, _event) -> None:
@@ -295,10 +296,11 @@ class Button(tk.Canvas):
         if was_pressed and inside:
             self.invoke()
 
-    def _on_key(self, _event) -> str:
-        """Flash the pressed state briefly and run the command (Space, Return or keypad Enter)."""
-        if not self._enabled:
-            return "break"
+    def _on_key(self, event) -> str:
+        """Flash the pressed state and run the command once per physical press of Space, Return or keypad Enter."""
+        if not self._enabled or event.keysym in self._keys_down:
+            return "break"  # disabled, or a repeat from a key that is being held
+        self._keys_down.add(event.keysym)
         self._pressed = True
         self._redraw()
         if self._flash_job is not None:
@@ -319,12 +321,12 @@ class Button(tk.Canvas):
         """Return the width of the shortcut key cap, or 0 without a shortcut."""
         if not self.shortcut:
             return 0
-        return max(self.CAP_HEIGHT, _measure(self, self._hint_font, self.shortcut) + 10)
+        return max(self.CAP_HEIGHT, _measure(self, self._hint_font, self.shortcut) + 8)
 
     def _resize(self) -> None:
         """Ask for exactly the room the label (and key cap) need, plus padding and the focus margin."""
         cap = self._cap_width()
-        right = self.HINT_GAP + cap + self.HINT_GAP if cap else self.PAD_X
+        right = self.HINT_GAP + cap + self.CAP_EDGE if cap else self.PAD_X
         shape = self.PAD_X + _measure(self, self._font, self._text) + right
         self.configure(width=shape + 2 * FOCUS_GAP, height=self.HEIGHT + 2 * FOCUS_GAP)
         self._redraw()
@@ -332,18 +334,30 @@ class Button(tk.Canvas):
     def _state_colors(self) -> tuple[str, str, str]:
         """Return (fill, outline, label) for the current kind and state."""
         c = _colors()
-        down, over = self._pressed and self._hover, self._hover or self._pressed
-        if self.kind == "primary":
-            if not self._enabled:
-                return c["accent_disabled"], c["accent_disabled"], c["accent_disabled_label"]
-            fill = c["accent_pressed"] if down else c["accent_active"] if over else c["accent_fill"]
-            return fill, fill, c["accent_label"]
+        down = self._pressed and self._hover  # held down with the pointer still on it
+        over = self._hover or self._pressed
         if not self._enabled:
+            if self.kind == "primary":
+                return c["accent_disabled"], c["accent_disabled"], c["accent_disabled_label"]
             return c["bg"], c["border"], c["muted_text"]
+        if self.kind == "primary":
+            if down:
+                fill = c["accent_pressed"]
+            elif over:
+                fill = c["accent_active"]
+            else:
+                fill = c["accent_fill"]
+            return fill, fill, c["accent_label"]
         if self.kind == "secondary":
-            fill = c["border"] if down else c["hover"] if over else c["surface"]
+            if down:
+                fill = c["border"]
+            elif over:
+                fill = c["hover"]
+            else:
+                fill = c["surface"]
             return fill, c["input_border"], c["button_text"]
-        if down:  # danger: an outline at rest, filled once the pointer is on it
+        # danger: an outline at rest, filled once the pointer is on it
+        if down:
             return c["danger_pressed"], c["danger_pressed"], c["danger_label"]
         if over:
             return c["danger_fill"], c["danger_fill"], c["danger_label"]
@@ -371,7 +385,7 @@ class Button(tk.Canvas):
         text_right = width - g - self.PAD_X
         cap = self._cap_width()
         if cap:
-            cap_right = width - g - self.HINT_GAP
+            cap_right = width - g - self.CAP_EDGE
             cap_left = cap_right - cap
             hint = self._hint_color(fill, label)
             cap_top = round(middle - self.CAP_HEIGHT / 2)
@@ -389,17 +403,17 @@ class Button(tk.Canvas):
 class KpiTile(Card):
     """A Card showing one big number with a muted label under it."""
 
-    def __init__(self, parent: tk.Misc, value: str, label: str, padding: int = 16):
+    def __init__(self, parent: tk.Misc, value: str, label: str, padding: int = 16, ground: str | None = None):
         """Build the tile with its starting value and label."""
-        super().__init__(parent, padding=padding)
+        super().__init__(parent, padding=padding, ground=ground)
         c = _colors()
         common = dict(background=c["surface"], anchor="w", justify="left", borderwidth=0,
                       highlightthickness=0, padx=0, pady=0)
-        self.value_label = tk.Label(self.body, text=value, font=_display_font(), foreground=c["text"], **common)
+        self.value_label = tk.Label(self.body, text=value, font=theme.font("display"), foreground=c["text"], **common)
         self.caption_label = tk.Label(self.body, text=label, font=theme.font("caption"),
                                       foreground=c["muted_text"], **common)
         self.value_label.pack(fill="x")
-        self.caption_label.pack(fill="x", pady=(2, 0))
+        self.caption_label.pack(fill="x", pady=(4, 0))
 
     def set(self, value: str, label: str | None = None) -> None:
         """Show a new value, and a new label when one is given."""
@@ -419,8 +433,12 @@ class Toast:
     FRAME_MS = 16     # one animation frame (about 60 per second)
     RISE = 12         # how far the banner slides up as it arrives
     MARGIN = 24       # gap to the window's right and bottom edges
+    PAD = 16          # padding inside the banner, left and right
+    PAD_Y = 12        # least padding above and below the message; the height then rounds up to the 8px grid
+    DOT = 24          # the glyph's soft circle
+    GLYPH_GAP = 12    # circle to message
     MAX_TEXT = 360    # longer messages wrap onto more lines
-    GLYPHS = {"ok": "✓", "info": "i", "danger": "!"}
+    GLYPHS = {"ok": "\u2713", "info": "i", "danger": "!"}
     _PILL_KIND = {"ok": "booked", "info": "fixed", "danger": "needs_you"}
 
     def __init__(self, root: tk.Misc):
@@ -438,25 +456,24 @@ class Toast:
         """Show text as a banner (kind ok, info or danger), replacing any banner already showing."""
         if kind not in self.GLYPHS:
             raise ValueError(f"Unknown toast kind {kind!r}; use ok, info or danger")
-        self._cancel()
         self._hide()  # a newer message replaces the old banner outright
         self.text = text
+        self.root.update_idletasks()  # measure the window now, before a banner exists that an idle pass could map
+        right = self.root.winfo_rootx() + self.root.winfo_width() - self.MARGIN
+        bottom = self.root.winfo_rooty() + self.root.winfo_height() - self.MARGIN
         self._open_window()
         width, height = self._draw(text, kind)
-        self.root.update_idletasks()
-        x = self.root.winfo_rootx() + self.root.winfo_width() - width - self.MARGIN
-        y = self.root.winfo_rooty() + self.root.winfo_height() - height - self.MARGIN
-        self._target = (width, height, x, y)
+        self.window.update_idletasks()  # map the drawn banner while it is still invisible (macOS needs this to paint it)
+        self._target = (width, height, right - width, bottom - height)
         if REDUCED_MOTION:
             self._place(0, 1.0)
             self.pending = self.root.after(self.HOLD_MS, self._hide)
             return
-        self._place(self.RISE, 0.0)  # positioned and invisible before Tk first maps the window
+        self._place(self.RISE, 0.0)
         self._step(0, entering=True)
 
     def destroy(self) -> None:
         """Cancel any pending step and remove the banner."""
-        self._cancel()
         self._hide()
 
     # --- animation
@@ -464,11 +481,21 @@ class Toast:
     def _cancel(self) -> None:
         """Cancel the next scheduled step, if any."""
         if self.pending is not None:
-            self.root.after_cancel(self.pending)
+            try:
+                self.root.after_cancel(self.pending)
+            except tk.TclError:
+                pass  # the window is already being torn down
             self.pending = None
+
+    def _alive(self) -> bool:
+        """Return True while the banner window still exists."""
+        return self.window is not None and bool(self.window.winfo_exists())
 
     def _step(self, frame: int, entering: bool) -> None:
         """Draw one animation frame and schedule the next one, the hold, or the hide."""
+        self.pending = None
+        if not self._alive():
+            return
         frames = max(1, round(self.FADE_MS / self.FRAME_MS))
         progress = frame / frames
         if entering:
@@ -485,33 +512,53 @@ class Toast:
             self._hide()
 
     def _hide(self) -> None:
-        """Remove the banner window and go idle (never withdraw: on macOS that turns the clear corners black)."""
-        self.pending = None
-        if self.window is not None and self.window.winfo_exists():
-            self.window.destroy()
-        self.window = None
+        """Cancel what is scheduled and remove the banner window (never withdraw: on macOS that blackens the clear corners)."""
+        self._cancel()
+        window, self.window, self.canvas = self.window, None, None
+        if window is not None and window.winfo_exists():
+            window.destroy()
+
+    def _on_destroyed(self, event, path: str) -> None:
+        """Forget the banner and stop its animation when something else destroys its window (e.g. a screen rebuild)."""
+        if str(event.widget) == path and self.window is not None and str(self.window) == path:
+            self.window, self.canvas = None, None
+            self._cancel()
 
     def _place(self, offset: float, alpha: float) -> None:
         """Move the banner offset pixels below its resting spot and set its opacity where the platform allows."""
+        if not self._alive():
+            return
         width, height, x, y = self._target
         self.window.geometry(f"{width}x{height}+{x}+{round(y + offset)}")
-        if self._can_fade:
-            try:
-                self.window.attributes("-alpha", alpha)
-            except tk.TclError:
-                self._can_fade = False  # this platform can't fade, so the banner only slides
+        self._set_alpha(alpha)
+
+    def _set_alpha(self, alpha: float) -> None:
+        """Set the banner's opacity, remembering when the platform can't, so it then only slides."""
+        if not self._can_fade:
+            return
+        try:
+            self.window.attributes("-alpha", alpha)
+        except tk.TclError:
+            self._can_fade = False
 
     # --- window and drawing
 
     def _open_window(self) -> None:
-        """Create a fresh borderless banner window for one message."""
+        """Create a fresh borderless banner window that starts invisible, so it can never flash at a default spot."""
         window = tk.Toplevel(self.root)
+        self.window = window
         window.overrideredirect(True)
+        self._set_alpha(0.0)
+        if window.tk.call("tk", "windowingsystem") != "aqua":
+            # Where -alpha may do nothing (X11 without a compositor) the first map happens off-screen instead.
+            # Not on macOS: a geometry set before the first map leaves the banner blank there.
+            window.geometry("+-10000+-10000")
         window.transient(self.root)
         self._ground = self._clear_corners(window)
         self.canvas = tk.Canvas(window, background=self._ground, highlightthickness=0, borderwidth=0)
         self.canvas.pack(fill="both", expand=True)
-        self.window = window
+        path = str(window)
+        window.bind("<Destroy>", lambda event: self._on_destroyed(event, path))
 
     def _clear_corners(self, window: tk.Toplevel) -> str:
         """Make the window see-through outside the rounded banner where the platform allows; return the canvas background."""
@@ -535,19 +582,20 @@ class Toast:
         canvas = self.canvas
         canvas.delete("all")
         soft, strong = pill_colors(self._PILL_KIND[kind], c["surface"])
-        pad, dot, gap = 16, 24, 12
-        text_x = pad + dot + gap
+        text_x = self.PAD + self.DOT + self.GLYPH_GAP
         message = canvas.create_text(text_x, 0, text=text, anchor="nw", fill=c["text"],
                                      font=theme.font("body"), width=self.MAX_TEXT)
-        _left, _top, right, bottom = canvas.bbox(message)
-        width = right + pad + 4
-        height = max(48, bottom + 2 * 14)
-        canvas.coords(message, text_x, (height - bottom) / 2)
+        _left, _top, right, text_height = canvas.bbox(message)
+        width = right + self.PAD
+        height = max(48, math.ceil((text_height + 2 * self.PAD_Y) / 8) * 8)
+        canvas.coords(message, text_x, (height - text_height) / 2)
         background = _draw_round(canvas, _stroke_box(0, 0, width, height, 1), CARD_RADIUS - 0.5,
                                  c["surface"], c["input_border"])
         middle = height / 2
-        circle = canvas.create_oval(pad, middle - dot / 2, pad + dot, middle + dot / 2, fill=soft, outline="")
-        glyph = canvas.create_text(pad + dot / 2, middle, text=self.GLYPHS[kind], fill=strong, font=_bold("body"))
+        circle = canvas.create_oval(self.PAD, middle - self.DOT / 2, self.PAD + self.DOT, middle + self.DOT / 2,
+                                    fill=soft, outline="")
+        glyph = canvas.create_text(self.PAD + self.DOT / 2, middle, text=self.GLYPHS[kind], fill=strong,
+                                   font=_bold("body"))
         canvas.tag_lower(background)
         canvas.tag_raise(circle, background)
         canvas.tag_raise(glyph, circle)

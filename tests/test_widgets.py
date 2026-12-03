@@ -8,7 +8,7 @@ from pathlib import Path
 
 from freight_desk.gui import theme, widgets
 
-WIDGETS_SOURCE = Path("freight_desk/gui/widgets.py")
+WIDGETS_SOURCE = Path(widgets.__file__)
 
 
 class SourceTests(unittest.TestCase):
@@ -18,6 +18,12 @@ class SourceTests(unittest.TestCase):
 
     def test_enable_hidpi_is_harmless_here(self):
         self.assertIsNone(widgets.enable_hidpi())
+
+    def test_spacing_sits_on_the_4px_half_grid(self):
+        spacings = [widgets.Pill.PAD_X, widgets.Button.PAD_X, widgets.Button.HINT_GAP, widgets.Button.CAP_EDGE,
+                    widgets.Toast.PAD, widgets.Toast.PAD_Y, widgets.Toast.GLYPH_GAP, widgets.Toast.MARGIN, widgets.FOCUS_GAP]
+        self.assertEqual([value % 4 for value in spacings], [0] * len(spacings))
+        self.assertEqual(widgets.Button.HEIGHT % 8, 0)
 
 
 class ShapeTests(unittest.TestCase):
@@ -156,6 +162,40 @@ class WidgetTests(unittest.TestCase):
         self.assertEqual(calls, [1, 1])
         self.assertTrue(button.has_focus_ring)
 
+    def test_holding_a_key_fires_once_per_press(self):
+        calls = []
+        button = self._shown(widgets.Button(self.root, "Book", command=lambda: calls.append(1)))
+        button.focus_force()
+        self.root.update()
+        for _ in range(5):  # key autorepeat sends presses with no releases
+            button.event_generate("<space>")
+        self.assertEqual(calls, [1])
+        button.event_generate("<KeyRelease-space>")
+        button.event_generate("<space>")
+        self.assertEqual(calls, [1, 1])
+
+    def test_disabling_clears_hover(self):
+        button = self._shown(widgets.Button(self.root, "Book"))
+        button.event_generate("<Enter>")
+        button.set_enabled(False)
+        button.set_enabled(True)
+        self.assertEqual(button.fill, theme.palette("dispatch")["accent_fill"])
+
+    def test_ground_sets_the_color_behind_button_pill_and_card(self):
+        surface = theme.palette("dispatch")["surface"]
+        button = widgets.Button(self.root, "Book", ground=surface)
+        pill = widgets.Pill(self.root, "Booked", "booked", ground=surface)
+        card = widgets.Card(self.root, ground=surface)
+        for part in (button, pill, card):
+            self.assertEqual(part.cget("background").upper(), surface.upper())
+        self.assertEqual(widgets.Pill(self.root, "Booked", "booked").cget("background").upper(),
+                         theme.palette("dispatch")["bg"].upper())
+
+    def test_kpi_number_uses_the_theme_display_font(self):
+        tile = self._shown(widgets.KpiTile(self.root, "96%", "handled on their own"))
+        self.assertEqual(tuple(self.root.tk.splitlist(tile.value_label.cget("font"))),
+                         tuple(str(part) for part in theme.font("display")))
+
     def test_set_text_resizes_to_fit(self):
         button = self._shown(widgets.Button(self.root, "Go"))
         narrow = int(button.cget("width"))
@@ -183,6 +223,44 @@ class WidgetTests(unittest.TestCase):
         card.set_selected(True)
         self.assertEqual(card.border_color, theme.palette("dispatch")["focus_border"])
 
+    def test_toast_is_never_shown_before_it_is_placed(self):
+        toast = widgets.Toast(self.root)
+        seen = []
+        original = toast._place
+
+        def spy(offset, alpha):
+            if not seen:
+                window = toast.window
+                try:
+                    opacity = float(window.attributes("-alpha"))
+                except tk.TclError:
+                    opacity = None
+                seen.append((bool(window.winfo_ismapped()), opacity))
+            original(offset, alpha)
+
+        toast._place = spy
+        toast.show("Booked with Fox Valley LTL", kind="ok")
+        mapped, opacity = seen[0]
+        self.assertTrue(not mapped or opacity == 0.0, f"mapped={mapped} alpha={opacity} before the first placement")
+
+    def test_destroying_the_toast_window_mid_animation_is_quiet(self):
+        errors = []
+        self.root.report_callback_exception = lambda *details: errors.append(details)
+        toast = widgets.Toast(self.root)
+        toast.show("Booked with Fox Valley LTL", kind="ok")
+        self.root.update()
+        for child in self.root.winfo_children():  # what a screen rebuild does
+            child.destroy()
+        deadline = time.monotonic() + 0.4
+        while time.monotonic() < deadline:
+            self.root.update()
+            time.sleep(0.01)
+        self.assertEqual(errors, [])
+        self.assertIsNone(toast.pending)
+        self.assertIsNone(toast.window)
+        toast.show("Still works", kind="info")
+        self.assertIsNotNone(toast.window)
+
     def test_toast_schedules_its_own_removal(self):
         toast = widgets.Toast(self.root)
         toast.FADE_MS, toast.HOLD_MS = 30, 60
@@ -195,6 +273,12 @@ class WidgetTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertFalse(toast.pending)
         self.assertIsNone(toast.window, "the banner window is gone once it has left")
+
+    def test_toast_height_sits_on_the_8px_grid(self):
+        toast = widgets.Toast(self.root)
+        for text in ("Booked", "A much longer message that has to wrap onto a second line inside the banner"):
+            toast.show(text, kind="info")
+            self.assertEqual(toast._target[1] % 8, 0)
 
     def test_second_show_cancels_the_first(self):
         toast = widgets.Toast(self.root)
