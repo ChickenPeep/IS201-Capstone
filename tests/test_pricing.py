@@ -4,50 +4,12 @@ import unittest
 from datetime import date
 
 from freight_desk.pricing import distance_miles, needs_liftgate, quote, rate_per_cwt
-from tests.helpers import make_ctx, make_order
+from tests.helpers import c002_order, c003_order, make_ctx, make_order
 
 
 def carrier(carrier_id):
     """Return the fixture carrier with this ID."""
     return next(c for c in make_ctx().ref.carriers if c.carrier_id == carrier_id)
-
-
-def c002_order(**overrides):
-    """Return a clean C002 order: a school with no dock, so it needs a liftgate."""
-    values = dict(
-        customer_id="C002",
-        school_name="Lincoln Middle School",
-        street="880 COMMERCE DR",
-        city="APPLETON",
-        state="WI",
-        zip="54914",
-        sku="ART-220",
-        pallets=2,
-        weight_lb=900.0,
-        ship_date=date(2026, 7, 29),
-        due_date=date(2026, 8, 20),
-    )
-    values.update(overrides)
-    return make_order(**values)
-
-
-def c003_order(**overrides):
-    """Return a clean C003 order to Madison, about 107 road miles from the warehouse."""
-    values = dict(
-        customer_id="C003",
-        school_name="Madison East High School",
-        street="2222 E WASHINGTON AVE",
-        city="MADISON",
-        state="WI",
-        zip="53703",
-        sku="SCI-400",
-        pallets=4,
-        weight_lb=2000.0,
-        ship_date=date(2026, 7, 29),
-        due_date=date(2026, 7, 30),
-    )
-    values.update(overrides)
-    return make_order(**values)
 
 
 class DistanceAndRateTests(unittest.TestCase):
@@ -136,6 +98,13 @@ class ScheduleTests(unittest.TestCase):
         q = quote(make_order(due_date=date(2026, 7, 31)), carrier("BADG"), make_ctx())
         self.assertFalse(q.workable)
         self.assertEqual(q.problem, "SCHOOL_CLOSED")
+
+    def test_school_closed_unworkable_carries_earliest_dates(self):
+        # Delivery would land on 7/31 inside the 7/27-7/31 closure; the earliest it can arrive is
+        # Monday 8/3, shipping 7/30, which is past the 7/31 due date. The quote shows those dates.
+        q = quote(make_order(due_date=date(2026, 7, 31)), carrier("BADG"), make_ctx())
+        self.assertEqual(q.ship_date, date(2026, 7, 30))
+        self.assertEqual(q.delivery_date, date(2026, 8, 3))
 
     def test_deadline_unreachable(self):
         q = quote(c003_order(), carrier("BADG"), make_ctx())

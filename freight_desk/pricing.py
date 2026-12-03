@@ -95,7 +95,8 @@ def quote(order: Order, carrier: Carrier, ctx: Context, weight_lb: float | None 
         new_ship = subtract_business_days(new_delivery, transit_days)
         if new_delivery <= order.due_date:
             return result(new_ship, new_delivery)
-        return result(ship_date, delivery_date, SCHOOL_CLOSED)
+        # Too late either way: show the earliest dates it could actually ship and arrive.
+        return result(new_ship, new_delivery, SCHOOL_CLOSED)
 
     if delivery_date > order.due_date:
         return result(ship_date, delivery_date, DEADLINE_UNREACHABLE)

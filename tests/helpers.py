@@ -52,3 +52,41 @@ def make_ctx(today: date = date(2026, 7, 28)) -> Context:
         today=today,
         existing=lambda po: None,
     )
+
+
+def c002_order(**overrides):
+    """Return a clean C002 order: a school with no dock, so it needs a liftgate."""
+    values = dict(
+        customer_id="C002",
+        school_name="Lincoln Middle School",
+        street="880 COMMERCE DR",
+        city="APPLETON",
+        state="WI",
+        zip="54914",
+        sku="ART-220",
+        pallets=2,
+        weight_lb=900.0,
+        ship_date=date(2026, 7, 29),
+        due_date=date(2026, 8, 20),
+    )
+    values.update(overrides)
+    return make_order(**values)
+
+
+def c003_order(**overrides):
+    """Return a clean C003 order to Madison, about 107 road miles from the warehouse."""
+    values = dict(
+        customer_id="C003",
+        school_name="Madison East High School",
+        street="2222 E WASHINGTON AVE",
+        city="MADISON",
+        state="WI",
+        zip="53703",
+        sku="SCI-400",
+        pallets=4,
+        weight_lb=2000.0,
+        ship_date=date(2026, 7, 29),
+        due_date=date(2026, 7, 30),
+    )
+    values.update(overrides)
+    return make_order(**values)
