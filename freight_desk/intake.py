@@ -59,6 +59,11 @@ def _weight(raw: str) -> float | None:
     return _number(text)
 
 
+def parse_weight(raw: str) -> float | None:
+    """Read entered weight text the way intake does (commas and a trailing 'lb' allowed), or return None."""
+    return _weight(raw)
+
+
 def _money(raw: str) -> float | None:
     """Read a dollar amount, allowing a leading '$' and commas, or return None."""
     return _number(raw.strip().lstrip("$"))

@@ -71,6 +71,7 @@ class RoundResult:
     declined: list[str] = field(default_factory=list)
     reason_code: str | None = None
     options: list[Quote] = field(default_factory=list)
+    order_id: str = ""  # the store's key, so copies of one PO number never get mixed up
 
 
 def _screen(order: Order, ctx: Context, capacity: Capacity) -> tuple[list[Quote], dict[str, str], list[Quote]]:
@@ -165,6 +166,7 @@ def _book_one(order: Order, ctx: Context, capacity: Capacity, responses: Respons
             benchmark=None,
             reason_code=_no_quote_reason(excluded),
             options=_cheapest_first(schedule_only),
+            order_id=order.order_id,
         )
 
     benchmark = min(q.price for q in quotes)
@@ -175,7 +177,7 @@ def _book_one(order: Order, ctx: Context, capacity: Capacity, responses: Respons
             continue
         if responses.responds(order.po_number, q.carrier_id) == "accept":
             capacity.take(q.carrier_id, q.ship_date)
-            return RoundResult(order.po_number, BOOKED, q, benchmark, declined)
+            return RoundResult(order.po_number, BOOKED, q, benchmark, declined, order_id=order.order_id)
         declined.append(q.carrier_id)
 
     return RoundResult(
@@ -186,6 +188,7 @@ def _book_one(order: Order, ctx: Context, capacity: Capacity, responses: Respons
         declined=declined,
         reason_code=NO_CARRIER_UNDER_CAP,
         options=_cheapest_first(quotes),
+        order_id=order.order_id,
     )
 
 
