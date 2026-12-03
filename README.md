@@ -23,14 +23,16 @@ On the busy sample day it handles 188 of 198 orders on its own and sets 10 aside
 
 ## Requirements
 
-- **Python 3.10 or newer, with tkinter** (the window). The installer from
+- **Python 3.10 or newer, with tkinter** (the window). 3.10 is the oldest version it runs on; it was
+  tested on Python 3.10 and 3.14. The installer from
   [python.org](https://www.python.org/downloads/) includes tkinter on both Windows and Mac and is the
   recommended way to get Python.
 - Homebrew's Python on a Mac may come without tkinter (`brew install python-tk@3.12` adds it; use your
   Python's version number). Without it the window won't open, but `run_day.py` (below) still runs
   the whole program with no window. A missing tkinter, a missing package or a Python that is too old
   is reported in one plain sentence when you start the app.
-- Two packages, installed in Setup: `pandas` and `seaborn` (seaborn brings matplotlib).
+- Two packages, installed in Setup: `pandas` 2.0 or newer and `seaborn` 0.13 or newer (seaborn brings
+  matplotlib).
 
 ## Setup
 
@@ -163,7 +165,7 @@ Every other business number (price cap, weight limits, matching thresholds) live
 ```text
 app.py                   opens the window
 run_day.py               runs a sample day with no window
-requirements.txt         pandas, seaborn
+requirements.txt         pandas>=2.0, seaborn>=0.13
 freight_desk/            the program: intake, clean-up, rules/, pricing, carriers, engine, store, report
 freight_desk/gui/        the window (tkinter)
 data/reference/          ZIP codes, schools, addresses, products, carriers, rates, settings.json
