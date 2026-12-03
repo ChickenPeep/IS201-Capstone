@@ -5,15 +5,26 @@ import time
 import tkinter as tk
 import warnings
 
+from matplotlib import font_manager
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 from freight_desk.gui import format as fmt
 from freight_desk.gui import parts, theme, widgets
 from freight_desk.gui.parts import label
-from freight_desk.report import TEXT_COLOR, build_chart_figure, summarize, touchless_share
+from freight_desk.report import build_chart_figure, summarize, touchless_share
 
 CHART_DPI = 100           # the embedded chart's resolution; the saved PNG keeps report.py's own
 CHART_EVERY_S = 3.0       # while orders stream in, redraw the chart at most this often
+
+
+def chart_ink() -> dict:
+    """Return the window's chart colors, with the font only when matplotlib has it (so it never warns)."""
+    ink = theme.chart_ink(theme.active_name())
+    try:
+        font_manager.findfont(ink["font"], fallback_to_default=False)
+    except ValueError:
+        ink["font"] = None
+    return ink
 
 
 def kpi_values(summary) -> list[tuple[str, str]]:
@@ -98,25 +109,22 @@ class ReportView(tk.Frame):
             self._draw_chart()
 
     def _draw_chart(self) -> None:
-        """Embed a fresh outcomes chart, sized to the card, on the card's own color when the chart text reads on it."""
+        """Embed a fresh outcomes chart, sized to the card and drawn in the window's own colors and font."""
         desk = self.window.desk
         self._chart_sig, self._chart_at = self._summary_sig, time.monotonic()
-        figure = build_chart_figure(desk.store, desk.settings)
+        figure = build_chart_figure(desk.store, desk.settings, ink=chart_ink())
         figure.set_dpi(CHART_DPI)
         width = self.chart_card.body.winfo_width()
         if width > 200:  # draw at the card's width, so text is laid out for the size it is shown at
             figure.set_size_inches(width / CHART_DPI, figure.get_figheight())
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")  # a tight layout that can't improve keeps the report's own
+            with warnings.catch_warnings():  # a tight layout that can't improve warns and keeps the report's own
+                warnings.filterwarnings("ignore", message="Tight layout not applied", category=UserWarning)
                 figure.tight_layout()
-        surface = parts.colors()["surface"]
-        if theme.contrast(surface, TEXT_COLOR) >= theme.AA_TEXT:
-            figure.set_facecolor(surface)
         if self.canvas is not None:
             self.canvas.get_tk_widget().destroy()
         self.canvas = FigureCanvasTkAgg(figure, master=self.chart_card.body)
         widget = self.canvas.get_tk_widget()
-        widget.configure(background=surface, highlightthickness=0, borderwidth=0)
+        widget.configure(background=parts.colors()["surface"], highlightthickness=0, borderwidth=0)
         widget.pack(fill="x")
         self.canvas.draw()
 

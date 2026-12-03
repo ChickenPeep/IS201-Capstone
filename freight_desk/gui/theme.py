@@ -39,6 +39,8 @@ MONO_CANDIDATES = ("Menlo", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "
 
 AA_TEXT = 4.5     # WCAG AA for body text
 AA_LARGE = 3.0    # WCAG AA for large bold text and for meaningful borders
+HOVER_MIN = 1.18  # a hover fill must differ at least this much from the card, or the hover can't be seen
+AMBER = "#E0A800"  # the held pill's hue is the preset's danger color mixed toward this, so "on hold" reads as waiting
 
 _INITIAL_ACTIVE: dict = {"name": DEFAULT, "family": None, "mono": None}
 # What apply() last chose, so font() with no name can follow the live window.
@@ -67,6 +69,14 @@ def CHART_COLORS(name: str) -> tuple[str, str]:  # noqa: N802 - name fixed by th
     """Return (ACCENT, DANGER) for the preset so the saved chart matches the window."""
     preset = get(name)
     return preset["ACCENT"], preset["DANGER"]
+
+
+def chart_ink(name: str) -> dict:
+    """Return the colors and font family for drawing the outcomes chart inside the window in this preset."""
+    c, p = palette(name), get(name)
+    return {"background": c["surface"], "text": c["text"], "muted": c["muted_text"],
+            "grid": tint(c["surface"], 0.5, toward=c["border"]), "spine": c["border"],
+            "font": _active["family"] or p["FONT_FAMILY"]}
 
 
 def _rgb(color: str) -> tuple[int, int, int]:
@@ -131,6 +141,10 @@ def palette(name: str) -> dict:
     accent, on_accent, danger, ok, border = p["ACCENT"], p["ON_ACCENT"], p["DANGER"], p["OK"], p["BORDER"]
     page = [bg, surface]
     hover = tint(surface, 0.45, toward=border)
+    for _ in range(20):  # on dark presets the border is close to the card, so lean toward the text until it shows
+        if contrast(hover, surface) >= HOVER_MIN:
+            break
+        hover = tint(hover, 0.04, toward=text)
     heading_hover = tint(bg, 0.5, toward=border)
     colors = {
         "bg": bg, "surface": surface, "text": text, "border": border,
@@ -138,6 +152,7 @@ def palette(name: str) -> dict:
         "muted_text": _readable(muted, page, toward=text),
         "danger_text": _readable(danger, page, toward=text),
         "ok_text": _readable(ok, page, toward=text),
+        "held_text": _readable(tint(danger, 0.6, toward=AMBER), page, toward=text),
         "button_text": _readable(text, [surface, hover, border]),
         "heading_text": _readable(muted, [bg, heading_hover, border], toward=text),
         "tab_active_text": _readable(text, [hover]),

@@ -319,6 +319,20 @@ class ChartTests(unittest.TestCase):
         colors = {self.hex(p.get_facecolor()) for p in self.axes(figure).patches if p.get_width() > 0}
         self.assertEqual(colors, {fixed.upper(), set_aside.upper()})
 
+    def test_the_window_can_draw_the_chart_in_its_own_colors_and_the_saved_one_stays_light(self):
+        from matplotlib.colors import to_rgba
+
+        ink = theme.chart_ink("night")
+        figure = report.build_chart_figure(self.store, Settings(theme="night"), ink=ink)
+        ax = self.axes(figure)
+        self.assertEqual(self.hex(figure.get_facecolor()), ink["background"].upper())
+        self.assertEqual(self.hex(ax.get_facecolor()), ink["background"].upper())
+        self.assertEqual(self.hex(to_rgba(figure._suptitle.get_color())), ink["text"].upper())
+        self.assertEqual(self.hex(to_rgba(ax.get_yticklabels()[0].get_color())), ink["text"].upper())
+        self.assertEqual(figure._suptitle.get_fontfamily()[0], ink["font"])
+        light = report.build_chart_figure(self.store, Settings(theme="night"))
+        self.assertEqual(self.hex(light.get_facecolor()), "#FFFFFF")
+
     def test_clean_day_shows_a_friendly_message(self):
         with Store(":memory:") as store:
             save(store, "C1", BOOKED)

@@ -60,6 +60,23 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(theme.CHART_COLORS("nope"), theme.CHART_COLORS("dispatch"))
 
 
+class HoverAndChartTests(unittest.TestCase):
+    def test_hover_is_visible_on_the_card_in_every_preset(self):
+        for name in theme.PRESETS:
+            c = theme.palette(name)
+            with self.subTest(name=name):
+                self.assertGreaterEqual(theme.contrast(c["hover"], c["surface"]), 1.18)
+
+    def test_chart_ink_reads_on_its_own_background_in_every_preset(self):
+        for name in theme.PRESETS:
+            ink = theme.chart_ink(name)
+            with self.subTest(name=name):
+                self.assertEqual(ink["background"], theme.palette(name)["surface"])
+                for role in ("text", "muted"):
+                    self.assertGreaterEqual(theme.contrast(ink[role], ink["background"]), theme.AA_TEXT)
+                self.assertTrue(ink["font"])
+
+
 class TintTests(unittest.TestCase):
     def test_zero_and_one(self):
         self.assertEqual(theme.tint("#1F4E79", 0), "#1F4E79")

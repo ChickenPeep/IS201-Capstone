@@ -152,15 +152,15 @@ def build(root: tk.Tk, c: dict, p: dict, fonts: dict) -> ttk.Style:
               foreground=[("selected", c["tab_selected_text"]), ("active", c["tab_active_text"])],
               expand=[("selected", (0, 0, 0, 0))])
 
-    # Scrollbars: slim thumb in BORDER on a page-colored trough, darker on hover.
-    thumb_hover = tint(border, 0.35, toward=muted)
-    for orient in ("Vertical", "Horizontal"):
-        style.configure(f"{orient}.TScrollbar", background=border, troughcolor=bg, bordercolor=bg,
-                        lightcolor=border, darkcolor=border, arrowcolor=muted, gripcount=0,
-                        arrowsize=size, relief="flat")
-        thumb = [("pressed", muted), ("active", thumb_hover)]
-        style.map(f"{orient}.TScrollbar", background=thumb, lightcolor=thumb, darkcolor=thumb,
-                  arrowcolor=[("active", text)])
+    # Scrollbars (only the combobox list uses ttk's; the screens use parts.ThinBar): a slim thumb, no arrows.
+    thumb_rest, thumb_hover = tint(border, 0.35, toward=muted), c["input_border"]
+    for orient, sticky in (("Vertical", "ns"), ("Horizontal", "we")):
+        style.layout(f"{orient}.TScrollbar", [(f"{orient}.Scrollbar.trough", {"sticky": sticky, "children": [
+            (f"{orient}.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        style.configure(f"{orient}.TScrollbar", background=thumb_rest, troughcolor=surface, bordercolor=surface,
+                        lightcolor=thumb_rest, darkcolor=thumb_rest, gripcount=0, arrowsize=10, relief="flat")
+        thumb = [("pressed", thumb_hover), ("active", thumb_hover)]
+        style.map(f"{orient}.TScrollbar", background=thumb, lightcolor=thumb, darkcolor=thumb)
 
     # Progress bars.
     style.configure("Horizontal.TProgressbar", background=accent, troughcolor=border,

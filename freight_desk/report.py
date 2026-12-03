@@ -37,6 +37,9 @@ SET_ASIDE = "Set aside for coordinator"
 CHART_DPI = 150
 TEXT_COLOR = "#1F2328"
 MUTED_COLOR = "#6B6F76"
+# The saved chart is light whatever the window's preset, so it prints and pastes into documents cleanly.
+PRINT_INK = {"background": "#FFFFFF", "text": TEXT_COLOR, "muted": MUTED_COLOR, "grid": "#EEEEEE",
+             "spine": "#C9C9C9", "font": None}
 
 # A carrier said no and the order was rebooked with the next one (not a "Needs you" reason, so not in REASON_TEXT).
 CARRIER_DECLINED = "CARRIER_DECLINED"
@@ -354,25 +357,31 @@ def _bar_label(fixed: int, set_aside: int) -> str:
     return str(fixed + set_aside)
 
 
-def build_chart_figure(store: Store, settings: Settings | None = None) -> Figure:
+def build_chart_figure(store: Store, settings: Settings | None = None, ink: dict | None = None) -> Figure:
     """Draw the outcomes chart (failure type × who handled it) as a Figure the report saves and the GUI embeds.
 
     One stacked bar per failure type: the total in the set-aside color with the fixed count drawn over it from
     zero, so each bar sits centred on its label and the set-aside part is what shows past the fixed part.
+    ink (theme.chart_ink) draws it in the window's colors and font; without it the chart is light, for printing.
     """
+    ink = {**PRINT_INK, **(ink or {})}
+    text, muted = ink["text"], ink["muted"]
+    font = [ink["font"], "DejaVu Sans"] if ink["font"] else None  # DejaVu fills glyphs the font lacks, like →
     fixed_color, set_aside_color = CHART_COLORS(_settings(settings).theme)
     counts = pd.DataFrame(failure_counts(store), columns=["problem", "handled", "count"])
     problems = counts["problem"].drop_duplicates().tolist()  # already sorted by total, largest first
     height = max(3.2, 1.6 + 0.36 * len(problems))
-    figure = Figure(figsize=(9.5, height), dpi=CHART_DPI, facecolor="white")
-    ax = figure.add_subplot()
-    figure.suptitle(CHART_TITLE, x=0.02, ha="left", fontsize=14, fontweight="bold", color=TEXT_COLOR)
+    figure = Figure(figsize=(9.5, height), dpi=CHART_DPI, facecolor=ink["background"])
+    ax = figure.add_subplot(facecolor=ink["background"])
+    figure.suptitle(CHART_TITLE, x=0.02, ha="left", fontsize=14, fontweight="bold", color=text,
+                    **({"fontfamily": font} if font else {}))
 
     if not problems:
         ax.set_axis_off()
         message = ("Nothing went wrong today.\nEvery order went through without a problem." if store.orders()
                    else "No orders yet today.")
-        ax.text(0.5, 0.5, message, ha="center", va="center", fontsize=12, color=MUTED_COLOR, transform=ax.transAxes)
+        ax.text(0.5, 0.5, message, ha="center", va="center", fontsize=12, color=muted, transform=ax.transAxes,
+                **({"fontfamily": font} if font else {}))
         figure.subplots_adjust(top=0.85, bottom=0.05, left=0.05, right=0.95)
         return figure
 
@@ -386,24 +395,27 @@ def build_chart_figure(store: Store, settings: Settings | None = None) -> Figure
         sns.barplot(x="total", color=set_aside_color, **common)
         sns.barplot(x=FIXED, color=fixed_color, **common)
     labels = [_bar_label(f, a) for f, a in zip(bars[FIXED], bars[SET_ASIDE])]
-    ax.bar_label(ax.containers[0], labels=labels, padding=4, fontsize=9, color=TEXT_COLOR)
+    ax.bar_label(ax.containers[0], labels=labels, padding=4, fontsize=9, color=text)
 
-    ax.set_xlabel("Orders", color=MUTED_COLOR)
+    ax.set_xlabel("Orders", color=muted)
     ax.set_ylabel("")
-    ax.tick_params(axis="y", length=0, labelsize=10, labelcolor=TEXT_COLOR)
-    ax.tick_params(axis="x", labelsize=9, labelcolor=MUTED_COLOR)
+    ax.tick_params(axis="y", length=0, labelsize=10, labelcolor=text)
+    ax.tick_params(axis="x", labelsize=9, labelcolor=muted, color=ink["spine"])
     ax.xaxis.get_major_locator().set_params(integer=True)
     longest = max(len(label) for label in labels)
     ax.set_xlim(0, max(1, int(bars["total"].max())) * (1.12 if longest <= 2 else 1.35))
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     for side in ("left", "bottom"):
-        ax.spines[side].set_color("#C9C9C9")
-    ax.grid(axis="x", color="#EEEEEE", linewidth=0.8)
+        ax.spines[side].set_color(ink["spine"])
+    ax.grid(axis="x", color=ink["grid"], linewidth=0.8)
     ax.set_axisbelow(True)
     handles = [Patch(color=fixed_color, label=FIXED), Patch(color=set_aside_color, label=SET_ASIDE)]
-    ax.legend(handles=handles, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, frameon=False, fontsize=10,
-              handlelength=1.2, borderaxespad=0.3)
+    legend = ax.legend(handles=handles, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, frameon=False,
+                       fontsize=10, handlelength=1.2, borderaxespad=0.3, labelcolor=text)
+    if font:
+        for item in [*ax.get_xticklabels(), *ax.get_yticklabels(), *ax.texts, *legend.get_texts(), ax.xaxis.label]:
+            item.set_fontfamily(font)
     figure.tight_layout()  # makes room for the suptitle and the legend above the bars
     return figure
 
