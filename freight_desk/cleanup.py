@@ -59,6 +59,13 @@ def normalize_zip(s: str | None) -> str:
     return text
 
 
+def normalize_id(s: str | None) -> str:
+    """Strip spaces and uppercase an ID such as a customer number, so " c001 " reads as "C001"."""
+    if not isinstance(s, str):
+        return ""
+    return s.strip().upper()
+
+
 def similarity(a: str | None, b: str | None) -> float:
     """Return how alike two texts are after normalizing, from 0.0 (nothing shared) to 1.0 (identical)."""
     return difflib.SequenceMatcher(None, normalize_text(a), normalize_text(b)).ratio()
@@ -67,6 +74,7 @@ def similarity(a: str | None, b: str | None) -> float:
 # Which clean-up each order field gets, in the order notes are written.
 _CLEANERS = (
     ("po_number", normalize_text),
+    ("customer_id", normalize_id),
     ("street", normalize_street),
     ("city", normalize_text),
     ("state", normalize_text),
@@ -76,7 +84,7 @@ _CLEANERS = (
 
 
 def clean_order(order: Order) -> list[str]:
-    """Normalize the order's PO, street, city, state, ZIP and SKU in place and return a note for each value that changed."""
+    """Normalize the order's PO, customer ID, street, city, state, ZIP and SKU in place and return a note for each value that changed."""
     notes = []
     for name, cleaner in _CLEANERS:
         before = getattr(order, name)

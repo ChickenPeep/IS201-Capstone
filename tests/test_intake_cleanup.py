@@ -12,6 +12,7 @@ from freight_desk.cleanup import (
     similarity,
 )
 from freight_desk.intake import REQUIRED_COLUMNS, IntakeResult, read_order_file
+from tests.helpers import make_order
 
 FIX = Path("tests/fixtures/orders")
 
@@ -51,6 +52,12 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(order.city, "OSHKOSH")
         self.assertEqual(order.zip, "54901")
         self.assertEqual(clean_order(order), [])
+
+    def test_clean_order_strips_and_uppercases_customer_id(self):
+        order = make_order(customer_id=" c001 ")
+        notes = clean_order(order)
+        self.assertEqual(order.customer_id, "C001")
+        self.assertIn("customer_id: ' c001 ' → 'C001'", notes)
 
 
 class IntakeTests(unittest.TestCase):
