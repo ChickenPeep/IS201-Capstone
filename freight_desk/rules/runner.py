@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from freight_desk import rules
-from freight_desk.models import Failure, Fix, Order
+from freight_desk.models import DROPPED, Failure, Fix, Order
 
 
 @dataclass
@@ -25,8 +25,10 @@ def _failures(order: Order, ctx: rules.Context) -> list[tuple[object, Failure]]:
 
 
 def run_order_checks(order: Order, ctx: rules.Context) -> CheckOutcome:
-    """Check the order, apply each proven fix and re-check, up to settings.max_passes passes plus a final check."""
+    """Check the order, apply each proven fix and re-check, up to settings.max_passes passes plus a final check; stop once it is DROPPED."""
     outcome = CheckOutcome()
+    if order.status == DROPPED:
+        return outcome  # a dropped copy is never checked again
     max_passes = ctx.settings.max_passes
     for _ in range(max_passes):
         found = _failures(order, ctx)
@@ -40,6 +42,11 @@ def run_order_checks(order: Order, ctx: rules.Context) -> CheckOutcome:
                 rules.apply_fix(order, fix)
                 outcome.fixes.append(fix)
                 applied_any = True
+                if order.status == DROPPED:
+                    # The order was an identical copy: nothing about it needs the coordinator.
+                    outcome.unresolved = []
+                    outcome.suggestion = None
+                    return outcome
                 continue
             outcome.unresolved.append(failure)
             suggest = getattr(rule, "suggest", None)

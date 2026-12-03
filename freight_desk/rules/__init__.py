@@ -7,12 +7,12 @@ from typing import Callable
 
 from freight_desk.models import Fix, Order
 from freight_desk.reference import Reference
-from freight_desk.rules import address, weight
+from freight_desk.rules import address, dates_rules, duplicates, weight
 from freight_desk.settings import Settings
 
 # Rule modules in precedence order. Each has check(order, ctx) and fix(order, failure, ctx),
 # and may have suggest(order, failure, ctx). To add a rule, import it and append it here.
-ORDER_RULES = [address, weight]
+ORDER_RULES = [address, weight, dates_rules, duplicates]
 
 
 @dataclass
