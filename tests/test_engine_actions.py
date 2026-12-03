@@ -431,7 +431,8 @@ class ActionTests(unittest.TestCase):
                 [primary] = [o for o in options if o.get("primary")]
                 self.assertTrue(primary["label"].startswith("Use the fixed"), primary["label"])
                 self.assertEqual(options[0], primary)
-                self.assertTrue(options[1]["label"].endswith("as (blank)"), "keeping the blank is still offered")
+                self.assertFalse(any(o["label"].startswith("Keep") for o in options), "a blank can't be kept")
+                self.assertEqual([o["action"] for o in options[1:]], ["edit_field", "hold", "cancel"])
                 getattr(engine, primary["action"])("10001", **primary["args"])
                 self.assertEqual(self.store.get_order("10001").status, BOOKED)
                 self.store.close()
@@ -446,9 +447,13 @@ class ActionTests(unittest.TestCase):
         options = engine.options_for("10001")
         [primary] = [o for o in options if o.get("primary")]
         self.assertEqual(primary["label"], "Use the fixed weight, 1800")
-        keep = next(o for o in options if o["label"].startswith("Keep"))
-        self.assertEqual(keep["label"], "Keep the weight as 0")
-        self.assertFalse(keep.get("primary"), "keeping 0 lb is never the default")
+        self.assertFalse(any(o["label"].startswith("Keep") for o in options), "0 lb can't be kept")
+        self.assertEqual([o["action"] for o in options], ["accept_suggestion", "edit_field", "hold", "cancel"])
+        with self.assertRaises(ValueError) as refused:  # an old screen still holding the Keep choice
+            engine.confirm("10001", fix["code"])
+        self.assertIn("can't be kept", str(refused.exception))
+        order = self.store.get_order("10001")
+        self.assertEqual((order.status, order.weight_lb, self.store.bookings()), (NEEDS_YOU, 0.0, []))
 
     def test_after_undoing_a_fix_that_replaced_zero_pallets_the_fixed_count_is_recommended(self):
         engine = self.engine()
@@ -460,8 +465,10 @@ class ActionTests(unittest.TestCase):
         options = engine.options_for("10001")
         [primary] = [o for o in options if o.get("primary")]
         self.assertEqual(primary["label"], "Use the fixed pallets, 3")
-        keep = next(o for o in options if o["label"].startswith("Keep"))
-        self.assertFalse(keep.get("primary"), "keeping 0 pallets is never the default")
+        self.assertFalse(any(o["label"].startswith("Keep") for o in options), "0 pallets can't be kept")
+        with self.assertRaises(ValueError):
+            engine.confirm("10001", fix["code"])
+        self.assertEqual(self.store.bookings(), [])
 
     def test_after_undoing_a_fix_that_changed_a_value_keeping_it_is_still_recommended(self):
         engine = self.engine()

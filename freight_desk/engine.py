@@ -569,6 +569,10 @@ class Engine:
         order = self._open(order_id)
         if code not in CONFIRMABLE:
             raise ValueError("That can't be OK'd as entered: only a problem the order checks found can be")
+        undone = order.suggestion if order.reason_code == FIX_UNDONE else None
+        if undone and undone["code"] == code and _is_blank(undone["before"]):
+            label = FIELD_LABELS.get(undone["field"], undone["field"])
+            raise ValueError(f"A blank or zero {label} can't be kept: use the fixed {label} or edit it")
         self._decide(order, "confirm", f"OK as entered: {reason_text(code)}", {"code": code})
         order.confirmed.add(code)
         self._reprocess(order)
@@ -730,13 +734,13 @@ class Engine:
         code, suggestion = order.reason_code, order.suggestion
         if code == FIX_UNDONE and suggestion:
             label = FIELD_LABELS.get(suggestion["field"], suggestion["field"])
-            keep = _choice(f"Keep the {label} as {_show(suggestion['before'])}", "confirm", code=suggestion["code"])
             use = _choice(f"Use the fixed {label}, {_show(suggestion['after'])}", "accept_suggestion")
             if not _is_blank(suggestion["before"]):
+                keep = _choice(f"Keep the {label} as {_show(suggestion['before'])}", "confirm", code=suggestion["code"])
                 return [keep, use], []
-            # The fix filled a blank: keeping the blank can't be priced, so the fixed value is recommended,
-            # or Edit (always offered) when there is no fixed value either.
-            return ([use, keep] if not _is_blank(suggestion["after"]) else []), []
+            # The fix filled a blank (or a zero): that value can't be kept, so only the fixed value is offered,
+            # or just Edit (always offered) when there is no fixed value either.
+            return ([use] if not _is_blank(suggestion["after"]) else []), []
         if code == duplicates.DUPLICATE_PO:
             return [_choice("Book as a separate order", "confirm", code=code)], []
         prices = {o.get("label"): o.get("price") for o in order.options}
