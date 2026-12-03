@@ -6,9 +6,9 @@ from datetime import date, datetime, timedelta
 DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y")
 
 
-def parse_date(raw: str | None) -> date | None:
-    """Turn 'YYYY-MM-DD' or 'M/D/YYYY' text into a date, or return None if it is neither."""
-    if not raw:
+def parse_date(raw: object) -> date | None:
+    """Turn 'YYYY-MM-DD' or 'M/D/YYYY' text into a date, or return None for anything else (including non-text)."""
+    if not isinstance(raw, str) or not raw:
         return None
     text = raw.strip()
     for fmt in DATE_FORMATS:

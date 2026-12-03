@@ -116,6 +116,10 @@ class DateTests(unittest.TestCase):
         self.assertIsNone(parse_date(""))
         self.assertIsNone(parse_date(None))
 
+    def test_parse_date_non_text_is_none(self):
+        self.assertIsNone(parse_date(float("nan")))
+        self.assertIsNone(parse_date(20260728))
+
 
 if __name__ == "__main__":
     unittest.main()

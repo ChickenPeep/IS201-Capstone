@@ -1,0 +1,2 @@
+po_number,customer_id,school_name,street,city,state,zip,sku,pallets,order_value_usd,ship_date,due_date,arrival_time
+30001,C001,Oak Ridge Elementary,1200 OAK ST,OSHKOSH,WI,54901,PAP-100,2,4800,2026-07-28,2026-08-14,09:15

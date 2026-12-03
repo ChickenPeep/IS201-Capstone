@@ -3,17 +3,32 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
+from freight_desk.cleanup import normalize_street, normalize_zip
 from freight_desk.dates import parse_date
 from freight_desk.models import Carrier, Customer, Product, ShipTo, ZipInfo
 
-
-def _normalize_street(street: str) -> str:
-    """Uppercase a street, collapse runs of whitespace and trim the ends (stand-in until cleanup.normalize_street)."""
-    return " ".join(str(street).upper().split())
+# The columns each reference file must have.
+EXPECTED_COLUMNS = {
+    "zip_codes.csv": ["zip", "city", "state", "lat", "lon"],
+    "customers.csv": ["customer_id", "school_name", "district", "first_day_of_school"],
+    "ship_to.csv": [
+        "customer_id", "street", "city", "state", "zip",
+        "has_dock", "receiving_hours", "closed_from", "closed_to",
+    ],
+    "products.csv": ["sku", "description", "freight_class", "lb_per_pallet"],
+    "carriers.csv": [
+        "carrier_id", "name", "states_served", "rate_multiplier", "min_charge", "fuel_pct",
+        "liftgate_available", "liftgate_fee", "limited_access_fee", "max_weight_lb",
+        "daily_capacity", "on_time_pct", "insurance_expires", "blocked",
+    ],
+    "rate_table.csv": ["freight_class", "miles_min", "miles_max", "rate_per_cwt"],
+    "order_history.csv": ["customer_id", "street", "state", "zip", "carrier_id"],
+}
 
 
 def _yes(raw: str) -> bool:
@@ -21,9 +36,20 @@ def _yes(raw: str) -> bool:
     return raw.strip().upper() == "Y"
 
 
+def _required_date(row: dict[str, str], name: str, column: str) -> date:
+    """Parse a date the file must have, or raise ValueError naming the file, column and bad value."""
+    value = parse_date(row[column])
+    if value is None:
+        raise ValueError(f"{name}: column {column} has an unreadable date: {row[column]!r}")
+    return value
+
+
 def _read(folder: Path, name: str) -> list[dict[str, str]]:
-    """Read one CSV as text only, so ZIPs and ids keep their leading zeros and blanks stay empty strings."""
+    """Read one CSV as text only (ZIPs keep leading zeros, blanks stay ''), raising ValueError if a column is missing."""
     frame = pd.read_csv(folder / name, dtype=str, keep_default_na=False)
+    missing = [column for column in EXPECTED_COLUMNS[name] if column not in frame.columns]
+    if missing:
+        raise ValueError(f"{name}: missing column(s): {', '.join(missing)}")
     return frame.to_dict("records")
 
 
@@ -43,10 +69,10 @@ class Reference:
         return list(self.ship_to.get(customer_id, []))
 
     def find_ship_to(self, customer_id: str, street: str, zip: str) -> ShipTo | None:
-        """Return the known address matching this street (normalized) and ZIP exactly, or None."""
-        wanted = _normalize_street(street)
+        """Return the known address whose cleaned street and ZIP match these, or None."""
+        wanted = (normalize_street(street), normalize_zip(zip))
         for address in self.ship_to.get(customer_id, []):
-            if _normalize_street(address.street) == wanted and address.zip == zip:
+            if (normalize_street(address.street), normalize_zip(address.zip)) == wanted:
                 return address
         return None
 
@@ -56,7 +82,7 @@ class Reference:
         best: ShipTo | None = None
         best_count = -1
         for address in self.ship_to.get(customer_id, []):
-            count = counts[(_normalize_street(address.street), address.zip)]
+            count = counts[(normalize_street(address.street), normalize_zip(address.zip))]
             if count > best_count:
                 best, best_count = address, count
         return best
@@ -81,7 +107,7 @@ def load_reference(folder: Path) -> Reference:
             customer_id=row["customer_id"],
             school_name=row["school_name"],
             district=row["district"],
-            first_day_of_school=parse_date(row["first_day_of_school"]),
+            first_day_of_school=_required_date(row, "customers.csv", "first_day_of_school"),
         )
 
     for row in _read(folder, "ship_to.csv"):
@@ -123,7 +149,7 @@ def load_reference(folder: Path) -> Reference:
                 max_weight_lb=float(row["max_weight_lb"]),
                 daily_capacity=int(row["daily_capacity"]),
                 on_time_pct=float(row["on_time_pct"]),
-                insurance_expires=parse_date(row["insurance_expires"]),
+                insurance_expires=_required_date(row, "carriers.csv", "insurance_expires"),
                 blocked=_yes(row["blocked"]),
             )
         )
@@ -141,7 +167,7 @@ def load_reference(folder: Path) -> Reference:
 
     lanes: Counter = Counter()
     for row in _read(folder, "order_history.csv"):
-        key = (_normalize_street(row["street"]), row["zip"])
+        key = (normalize_street(row["street"]), normalize_zip(row["zip"]))
         ref.address_counts.setdefault(row["customer_id"], Counter())[key] += 1
         lanes[(row["carrier_id"], row["state"])] += 1
     ref.lane_counts = dict(lanes)
