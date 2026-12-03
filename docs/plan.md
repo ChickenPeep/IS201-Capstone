@@ -255,7 +255,7 @@ README.md
   - Decimal: `|ratio − 10| ≤ 10 × ratio_tolerance` → `weight / 10`. `|ratio − 0.1| ≤ 0.1 × ratio_tolerance` → `weight × 10`.
   - Units: `|ratio − 0.4536| ≤ 0.4536 × ratio_tolerance` → `round(weight × 2.20462, 1)`.
   - In band: `|ratio − 1| ≤ weight_band` → no failure.
-  - Mismatch: `n = weight / lb_per_pallet`. If `round(n) ≥ 1` and `|n − round(n)| ≤ pallet_round_tolerance × round(n)`, fix **pallets** to `round(n)`. Otherwise unresolved.
+  - Mismatch: `n = weight / lb_per_pallet`. If `round(n) ≥ 1` and `|n − round(n)| ≤ pallet_round_tolerance` (within 0.1 of a whole pallet; Ruling 11), fix **pallets** to `round(n)`. Otherwise unresolved.
   - `WEIGHT_MISSING` (None/≤0) → `pallets × lb_per_pallet`, evidence includes `"estimated"`. `PALLETS_MISSING` → `round(weight / lb_per_pallet)` if within tolerance.
   - `TOO_BIG_FOR_LTL` is checked **only when no other weight/pallet/SKU failure exists that pass**: `weight > ltl_max_lb` or `pallets > ltl_max_pallets` or `weight / pallets > max_lb_per_pallet`. Never fixed.
   - `SKU_UNKNOWN` fix: exactly one product with `similarity ≥ sku_similarity` **and** the order weight within `weight_band` of that product's expected weight.
