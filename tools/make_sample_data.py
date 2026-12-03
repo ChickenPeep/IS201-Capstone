@@ -22,14 +22,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:  # so "python tools/make_sample_data.py" can import freight_desk
     sys.path.insert(0, str(REPO_ROOT))
 
+from freight_desk.answer_check import CLEAN, DECLINED, canon, check_answers  # noqa: E402
 from freight_desk.carriers import MemoryCapacity, eligible_quotes, score_quotes  # noqa: E402
 from freight_desk.cleanup import clean_order, normalize_street, normalize_text, similarity, street_base  # noqa: E402
 from freight_desk.clock import SimClock  # noqa: E402
 from freight_desk.dates import next_business_day, subtract_business_days  # noqa: E402  (cross-checks only)
-from freight_desk.day import DayFeed, FileResponses, load_day  # noqa: E402
+from freight_desk.day import DayFeed, FileResponses, load_day, read_day_orders, run_day_through  # noqa: E402
 from freight_desk.engine import Engine  # noqa: E402
-from freight_desk.intake import REQUIRED_COLUMNS, parse_field, read_order_file  # noqa: E402
-from freight_desk.models import BOOKED, DROPPED, NEEDS_YOU, Order, Quote  # noqa: E402
+from freight_desk.intake import REQUIRED_COLUMNS, parse_field  # noqa: E402
+from freight_desk.models import Order, Quote  # noqa: E402
 from freight_desk.pricing import quote  # noqa: E402
 from freight_desk.reference import EXPECTED_COLUMNS, Reference, load_reference  # noqa: E402
 from freight_desk.rules import Context  # noqa: E402
@@ -173,26 +174,14 @@ KEY_COLUMNS = [
     "po_number", "planted", "expected_outcome", "expected_field", "expected_value", "expected_reason", "order_id",
 ]
 RESPONSE_COLUMNS = ["po_number", "carrier_id", "response"]
-CLEAN = "clean"
-DECLINED = "CARRIER_DECLINED"  # a clean order the top carriers decline and a designated carrier accepts
-# Plants with no automatic fix: the expected value is read from the booked order itself.
-CHECKED_ON_THE_ORDER = {CLEAN, "SCHOOL_CLOSED", DECLINED}
+# CLEAN, DECLINED ("CARRIER_DECLINED") and CHECKED_ON_THE_ORDER come from freight_desk.answer_check, which
+# owns how an answer key is read; this generator only writes keys in that shape.
 
-# problem_files: the files that must be rejected whole, and the order files that must be read.
+# problem_files: the files that must be rejected whole (everything else in the folder is read as orders).
 PROBLEM_FILES_REJECTED = ["orders_empty.csv", "orders_missing_column.csv", "orders_notes.txt"]
-NOT_ORDER_FILES = {"day.json", "answer_key.csv", "carrier_responses.csv"}
 
 
 # ---------------------------------------------------------------- small helpers
-
-
-def canon(value: object) -> str:
-    """Write a value the way the answer key does: dates as ISO, whole floats without '.0', other floats to 0.1."""
-    if isinstance(value, date):
-        return value.isoformat()
-    if isinstance(value, float):
-        return str(int(value)) if value.is_integer() else f"{value:.1f}"
-    return "" if value is None else str(value)
 
 
 def write_csv(path: Path, columns: list[str], rows: list[dict]) -> None:
@@ -1095,85 +1084,23 @@ def make_problem_files(rng: random.Random, maker: SampleMaker, folder: Path) -> 
 # ---------------------------------------------------------------- the self-check: run each day through the engine
 
 
-def read_day_orders(day) -> tuple[list[Order], list[str], list[str]]:
-    """Read a day's orders.csv, or else every order file in its folder; return the orders, errors and rejected files."""
-    if day.orders_file.exists():
-        files = [day.orders_file]
-    else:
-        files = sorted(p for p in day.folder.iterdir() if p.is_file() and p.name not in NOT_ORDER_FILES)
-    orders, errors, rejected = [], [], []
-    for path in files:
-        result = read_order_file(path)
-        orders.extend(result.orders)
-        errors.extend(result.errors)
-        if result.errors:
-            rejected.append(path.name)
-    return orders, errors, rejected
-
-
 def run_through_engine(day, reference_folder: Path, orders: list[Order]) -> Store:
-    """Feed the orders to a fresh engine tick by tick, the way the headless run does, and return its store."""
+    """Feed the orders to a fresh in-memory engine with the same day loop the headless run uses; return its store."""
     ref = load_reference(reference_folder)
     settings = load_settings(reference_folder / "settings.json")
     store = Store(MEMORY)
     clock = SimClock(day.operating_date, day.start)
     engine = Engine(ref, settings, store, FileResponses(day.responses_file), clock)
-    feed = DayFeed(orders)
-    for _ in tries("the end of the simulated day", 24 * 60 // settings.tick_minutes + 1):
-        arrived = feed.due(clock.now())
-        if arrived:
-            engine.ingest(arrived)
-        engine.tick()
-        if feed.remaining == 0 and clock.now().time() >= day.end:
-            return store
-        clock.advance(settings.tick_minutes)
-
-
-def describe(order: Order | None, fixes: list[dict]) -> str:
-    """Describe what the engine did with an order, for a mismatch line."""
-    if order is None:
-        return "no such order in the store"
-    made = ", ".join(f"{f['code']} {f['field']}→{canon(f['after'])}" for f in fixes) or "none"
-    return f"status {order.status}, reason {order.reason_code}, carrier {order.carrier_id}, fixes: {made}"
-
-
-def compare_one(store: Store, key: dict[str, str]) -> str | None:
-    """Compare one answer-key row with what the engine did; return a mismatch line, or None when it matches."""
-    order = store.get_order(key["order_id"])
-    fixes = store.fixes(key["order_id"], include_undone=False) if order is not None else []
-    planted, outcome = key["planted"], key["expected_outcome"]
-    ok = order is not None
-    if ok and outcome == "booked" and planted in CHECKED_ON_THE_ORDER:
-        ok = order.status == BOOKED and not fixes
-        if ok and key["expected_field"]:
-            ok = canon(getattr(order, key["expected_field"])) == key["expected_value"]
-    elif ok and outcome == "booked":
-        ok = (order.status == BOOKED and [f["code"] for f in fixes] == [planted]
-              and fixes[0]["field"] == key["expected_field"] and canon(fixes[0]["after"]) == key["expected_value"])
-    elif ok and outcome == "needs_you":
-        ok = order.status == NEEDS_YOU and order.reason_code == key["expected_reason"]
-    elif ok and outcome == "dropped":
-        ok = order.status == DROPPED
-    elif ok:
-        ok = False  # an outcome this check doesn't know
-    if ok:
-        return None
-    wanted = f"{outcome} {key['expected_field']}={key['expected_value']} {key['expected_reason']}".strip()
-    return f"{key['order_id']}: planted {planted}, expected {wanted}; got {describe(order, fixes)}"
+    run_day_through(engine, day, clock, DayFeed(orders))
+    return store
 
 
 def self_check(day_folder: Path, reference_folder: Path) -> list[str]:
     """Run a sample day through the real engine and return every way it differs from the answer key ([] = perfect)."""
     day = load_day(day_folder)
     orders, _errors, rejected = read_day_orders(day)
-    with open(day.answer_key_file, newline="", encoding="utf-8") as handle:
-        keys = list(csv.DictReader(handle))
     with run_through_engine(day, reference_folder, orders) as store:
-        mismatches = [line for line in (compare_one(store, key) for key in keys) if line]
-        keyed = {key["order_id"] for key in keys}
-        for order in store.orders():
-            if order.order_id not in keyed:
-                mismatches.append(f"{order.order_id}: in the store but not in the answer key")
+        mismatches = check_answers(store, day.answer_key_file).mismatches
     expected_rejected = PROBLEM_FILES_REJECTED if not day.orders_file.exists() else []
     if sorted(rejected) != expected_rejected:
         mismatches.append(f"rejected files {sorted(rejected)}, expected {expected_rejected}")
