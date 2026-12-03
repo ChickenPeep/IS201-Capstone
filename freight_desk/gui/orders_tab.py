@@ -7,7 +7,7 @@ from collections import Counter
 from tkinter import ttk
 
 from freight_desk.gui import format as fmt
-from freight_desk.gui import chrome, parts, theme, widgets
+from freight_desk.gui import chrome, parts, theme, widgets, wording
 from freight_desk.gui.order_list import OrderList
 from freight_desk.gui.parts import SPACE, label
 from freight_desk.models import NEEDS_YOU
@@ -61,7 +61,10 @@ class OrdersView(tk.Frame):
         list_card.pack(side="left", fill="y")
         list_card.pack_propagate(False)
         self.list = OrderList(list_card.body, self._on_select)
-        self.list.pack(fill="both", expand=True, pady=4)
+        bar = parts.ThinBar(list_card.body, self.list.yview)
+        self.list.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y", pady=SPACE)
+        self.list.pack(side="left", fill="both", expand=True, pady=4)
         detail_card = widgets.Card(body, padding=24)
         detail_card.pack(side="left", fill="both", expand=True, padx=(24, 0))
         self.detail = parts.ScrollFrame(detail_card.body)
@@ -160,6 +163,7 @@ class OrdersView(tk.Frame):
         self.message = label(content, "", tone="danger", wrap=True)
         self.message.pack(fill="x", pady=(12, 0))
         self.detail.to_top()
+        self.after_idle(self.detail.to_top)  # again once the new contents are laid out, so it always opens at the top
 
     def _facts(self, parent: tk.Misc, order) -> None:
         """Show the order's header, size and key facts in two columns."""
@@ -167,15 +171,15 @@ class OrdersView(tk.Frame):
         head = parts.frame(parent)
         head.pack(fill="x")
         widgets.Pill(head, *fmt.status_pill(order.status)).pack(side="left")
-        label(parent, f"{fmt.po_label(order.order_id)} · {order.school_name or 'School name missing'}",
-              kind="title", wrap=True).pack(fill="x", pady=(12, 0))
-        label(parent, fmt.size_text(order), tone="muted").pack(fill="x", pady=(4, 0))
+        label(parent, order.school_name or "School name missing", kind="title", wrap=True).pack(fill="x", pady=(12, 0))
+        label(parent, f"{fmt.po_label(order.order_id)}{fmt.DOT}{fmt.size_text(order)}", tone="muted",
+              wrap=True).pack(fill="x", pady=(4, 0))
         due = fmt.due_text(order.due_date, today).removeprefix("Due ")
         facts = [("Due", due[:1].upper() + due[1:]),
                  ("Ships", fmt.short_date(order.ship_date) if order.ship_date else "No ship date"),
-                 ("Arrives", fmt.short_date(order.delivery_date) if order.delivery_date else "—"),
+                 ("Arrives", fmt.short_date(order.delivery_date) if order.delivery_date else "Not yet"),
                  ("Carrier", desk.carrier_name(order.carrier_id) or "Not booked"),
-                 ("Price", fmt.money(order.price) if order.price is not None else "—"),
+                 ("Price", fmt.money(order.price) if order.price is not None else "Not yet"),
                  ("Address", fmt.address_text(order.street, order.city, order.state, order.zip))]
         grid = parts.frame(parent)
         grid.pack(fill="x", pady=(16, 0))
@@ -206,6 +210,7 @@ class OrdersView(tk.Frame):
         """List the automatic fixes: before → after, the evidence, and an Undo button (or Undone)."""
         if not fixes:
             return
+        names = wording.customer_names(self.window.desk.ref)
         self._section(parent, "Automatic fixes", len(fixes))
         for fix in fixes:
             row = parts.frame(parent)
@@ -213,19 +218,23 @@ class OrdersView(tk.Frame):
             side = parts.frame(row)
             side.pack(side="right", anchor="n", padx=(16, 0))
             if fix["undone"]:
-                widgets.Pill(side, "Undone", "held").pack(pady=(4, 0))
+                widgets.Pill(side, "Undone", "cancelled").pack(pady=(4, 0))
             else:
                 widgets.Button(side, "Undo", kind="secondary",
                                command=lambda f=fix: self._undo(order.order_id, f["id"])).pack()
             text = parts.frame(row)
             text.pack(side="left", fill="x", expand=True)
-            label(text, fmt.suggestion_text(fix), bold=True, wrap=True).pack(fill="x", pady=(4, 0))
+            label(text, wording.readable(fmt.suggestion_text(fix), names), bold=True, wrap=True).pack(fill="x",
+                                                                                                       pady=(4, 0))
             for line in fix["evidence"]:
-                label(text, f"• {line}", kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(2, 0))
+                line = wording.readable(line, names)
+                label(text, f"• {line[:1].upper()}{line[1:]}", kind="caption", tone="muted", wrap=True).pack(
+                    fill="x", pady=(2, 0))
 
     def _timeline(self, parent: tk.Misc, events: list[dict]) -> None:
         """Show every event, oldest first: time, a glyph in a soft circle, and the message."""
         self._section(parent, "Timeline", len(events))
+        names = wording.customer_names(self.window.desk.ref)
         c = parts.colors()
         ground = c["surface"]
         time_width = int(self.tk.call("font", "measure", theme.font("caption"), "12:00 PM")) + SPACE
@@ -242,8 +251,10 @@ class OrdersView(tk.Frame):
             dot.create_oval(0, 0, 23, 23, fill=soft, outline="")
             dot.create_text(12, 12, text=glyph, fill=parts.tone_color(tone, soft), font=widgets.bold("caption"))
             dot.pack(side="left", anchor="n", padx=(0, 12))
-            label(row, fmt.plain_message(event["message"]), wrap=True).pack(side="left", fill="x", expand=True,
-                                                                             pady=(2, 0))
+            # Cleaning events keep their capitals: the change they record may be only the capitals.
+            words = fmt.plain_message(event["message"]) if event["kind"] == "CLEANED" else \
+                wording.readable(event["message"], names)
+            label(row, words, wrap=True).pack(side="left", fill="x", expand=True, pady=(2, 0))
 
     def _undo(self, order_id: str, fix_id: int) -> None:
         """Undo an automatic fix; the order goes to Needs you showing both values."""

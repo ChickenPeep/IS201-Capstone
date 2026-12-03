@@ -44,7 +44,7 @@ class QueueView(tk.Frame):
 
         self.body = parts.frame(self)
         self.body.pack(fill="both", expand=True)
-        self.list = parts.ScrollFrame(self.body, takefocus=True)
+        self.list = parts.ScrollFrame(self.body, takefocus=True, edges=True)
         self.list.configure(width=self.LIST_WIDTH)
         self.list.pack(side="left", fill="y")
         self.list.pack_propagate(False)
@@ -76,6 +76,8 @@ class QueueView(tk.Frame):
         self.empty_body = label(holder, "", tone="muted")
         self.empty_body.configure(anchor="center", justify="center")
         self.empty_body.pack(pady=(SPACE, 0))
+        widgets.Button(holder, "See all orders", kind="secondary",
+                       command=lambda: self.window.show("orders")).pack(pady=(24, 0))
 
     def _show_empty(self, empty: bool) -> None:
         """Swap between the queue and the empty-state message."""
@@ -266,9 +268,10 @@ class QueueView(tk.Frame):
                               on_close=self.focus_list)
         elif option.get("above_cap"):
             order = desk.store.get_order(order_id)
-            amount = fmt.over_cap_amount(order, desk.store.events(order_id), option["args"].get("carrier_id"))
+            carrier_id = option["args"].get("carrier_id")
+            amount = fmt.over_cap_amount(order, desk.store.events(order_id), carrier_id)
             dialogs.ConfirmOverCap(self.window.root, fmt.over_cap_question(amount),
-                                   f"{option['label']} for {fmt.po_label(order_id)}.",
+                                   fmt.over_cap_detail(order, carrier_id, desk.carrier_name(carrier_id), amount),
                                    on_yes=lambda: self._act(order_id, option), on_close=self.focus_list)
         else:
             self._act(order_id, option)

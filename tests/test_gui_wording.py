@@ -79,12 +79,11 @@ class RecommendedNoteTests(unittest.TestCase):
     def test_the_usual_word_is_recommended(self):
         self.assertEqual(wording.recommended_note(self.options(False), {"LAKE"}), "Recommended")
 
-    def test_over_the_cap_after_declines_it_says_so_honestly(self):
-        self.assertEqual(wording.recommended_note(self.options(True), {"LAKE"}),
-                         "Cheapest that hasn't declined, over the cap")
+    def test_over_the_cap_after_declines_it_says_so_honestly_next_to_the_over_the_cap_flag(self):
+        self.assertEqual(wording.recommended_note(self.options(True), {"LAKE"}), "Cheapest that hasn't declined")
 
     def test_over_the_cap_without_declines_says_over_the_cap(self):
-        self.assertEqual(wording.recommended_note(self.options(True), set()), "Cheapest choice, over the cap")
+        self.assertEqual(wording.recommended_note(self.options(True), set()), "Cheapest choice")
 
 
 class FileProblemTests(unittest.TestCase):

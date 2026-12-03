@@ -8,23 +8,13 @@ from __future__ import annotations
 
 import time
 import tkinter as tk
-from functools import lru_cache
-from tkinter import ttk
 
 from freight_desk.gui import drawing, theme, widgets
 
 SPACE = 8  # the spacing grid
 
 
-@lru_cache(maxsize=None)
-def _palette(name: str) -> dict:
-    """Return theme.palette(name), worked out once per preset."""
-    return theme.palette(name)
-
-
-def colors() -> dict:
-    """Return the derived colors of the preset the window was styled with."""
-    return _palette(theme.active_name())
+colors = drawing.colors  # the derived colors of the preset the window was styled with (one cache for the GUI)
 
 
 def readable(color: str, background: str) -> str:
@@ -112,20 +102,104 @@ def typing_in(widget: object) -> bool:
 # ---------------------------------------------------------------- scrolling
 
 
-class ScrollFrame(tk.Frame):
-    """A vertically scrolling area: put contents in .inner; the bar shows only when the contents overflow."""
+class ThinBar(tk.Canvas):
+    """A slim scrollbar drawn on a canvas: a rounded thumb, darker on hover and while dragged, and no arrows."""
 
-    def __init__(self, parent: tk.Misc, ground: str | None = None, takefocus: bool = False) -> None:
+    WIDTH = 12      # the bar's hit area; the thumb is drawn THUMB wide in its middle
+    THUMB = 6
+    MIN_THUMB = 32  # a long list still gets a thumb big enough to grab
+
+    def __init__(self, parent: tk.Misc, command, ground: str | None = None) -> None:
+        """Build the bar; command is a yview-style function, e.g. a canvas's yview."""
+        super().__init__(parent, width=self.WIDTH, height=1, background=ground or widgets.background_of(parent),
+                         highlightthickness=0, borderwidth=0)
+        self.command = command
+        self.first, self.last = 0.0, 1.0
+        self._hover = False
+        self._grab: tuple[int, float] | None = None  # (pointer y, first) while the thumb is dragged
+        self.bind("<Configure>", lambda _e: self.redraw())
+        self.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._drag)
+        self.bind("<ButtonRelease-1>", self._release)
+
+    def set(self, first: str | float, last: str | float) -> None:
+        """Show the visible part of the contents, as yscrollcommand reports it (fractions 0..1)."""
+        self.first, self.last = float(first), float(last)
+        self.redraw()
+
+    @property
+    def needed(self) -> bool:
+        """Return True when some of the contents are out of view."""
+        return self.last - self.first < 0.999
+
+    def _thumb(self) -> tuple[float, float]:
+        """Return the thumb's top and bottom in pixels, kept at least MIN_THUMB tall and inside the bar."""
+        height = max(self.winfo_height(), 1)
+        top, bottom = self.first * height, self.last * height
+        if bottom - top < self.MIN_THUMB:
+            bottom = top + self.MIN_THUMB
+            if bottom > height:
+                top, bottom = height - self.MIN_THUMB, height
+        return top, bottom
+
+    def redraw(self) -> None:
+        """Paint the thumb for the current position and state (nothing when everything is in view)."""
+        self.delete("all")
+        if not self.needed:
+            return
+        c = colors()
+        rest = theme.tint(c["border"], 0.35, toward=c["muted_text"])
+        fill = c["input_border"] if self._hover or self._grab else rest
+        top, bottom = self._thumb()
+        left = (self.WIDTH - self.THUMB) / 2
+        drawing.draw_round(self, (left, top + 2, left + self.THUMB, bottom - 2), self.THUMB / 2, fill)
+
+    def _set_hover(self, hover: bool) -> None:
+        """Record the hover state and repaint."""
+        self._hover = hover
+        self.redraw()
+
+    def _press(self, event) -> None:
+        """Grab the thumb, or page up or down when the press is beside it."""
+        top, bottom = self._thumb()
+        if top <= event.y <= bottom:
+            self._grab = (event.y, self.first)
+        elif self.needed:
+            self.command("scroll", -1 if event.y < top else 1, "pages")
+
+    def _drag(self, event) -> None:
+        """Move the contents with the dragged thumb."""
+        if self._grab is not None:
+            start_y, start_first = self._grab
+            self.command("moveto", start_first + (event.y - start_y) / max(1, self.winfo_height()))
+
+    def _release(self, _event) -> None:
+        """Let go of the thumb."""
+        self._grab = None
+        self.redraw()
+
+
+class ScrollFrame(tk.Frame):
+    """A vertically scrolling area: put contents in .inner; the bar shows only when the contents overflow.
+
+    edges=True draws a hairline at the top or bottom while contents are scrolled out of view there.
+    """
+
+    def __init__(self, parent: tk.Misc, ground: str | None = None, takefocus: bool = False,
+                 edges: bool = False) -> None:
         """Build the area painted ground (the parent's color by default)."""
         ground = ground or widgets.background_of(parent)
         super().__init__(parent, background=ground, borderwidth=0, highlightthickness=0)
         self.canvas = tk.Canvas(self, background=ground, highlightthickness=0, borderwidth=0,
                                 takefocus=1 if takefocus else 0, width=1, height=1)
-        self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.bar = ThinBar(self, self.canvas.yview, ground)
         self.inner = tk.Frame(self.canvas, background=ground, borderwidth=0, highlightthickness=0)
         self._window = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
         self.canvas.configure(yscrollcommand=self._on_scroll)
         self.canvas.pack(side="left", fill="both", expand=True)
+        self._edges = [rule(self.canvas), rule(self.canvas)] if edges else []
         self.inner.bind("<Configure>", self._fit)
         self.canvas.bind("<Configure>", self._fit)
         self._bar_shown = False
@@ -142,31 +216,37 @@ class ScrollFrame(tk.Frame):
             return
         self._bar_shown = show
         if show:
-            self.bar.pack(side="right", fill="y", padx=(SPACE, 0), before=self.canvas)
+            self.bar.pack(side="right", fill="y", padx=(SPACE // 2, 0), before=self.canvas)
         else:
             self.bar.pack_forget()
             self.canvas.yview_moveto(0)
 
     def _on_scroll(self, first: str, last: str) -> None:
-        """Pass the canvas's scroll position to the bar."""
+        """Pass the canvas's scroll position to the bar, and show an edge where contents are out of view."""
         self.bar.set(first, last)
+        for edge, hidden, place in zip(self._edges, (float(first) > 0.001, float(last) < 0.999),
+                                       ({"rely": 0.0, "anchor": "nw"}, {"rely": 1.0, "anchor": "sw"})):
+            if hidden:
+                edge.place(relx=0, relwidth=1, height=1, **place)
+            else:
+                edge.place_forget()
 
     def scroll(self, units: int) -> None:
         """Scroll by a number of steps (positive is down), when the contents overflow."""
         if self._bar_shown:
             self.canvas.yview_scroll(units, "units")
 
-    def scroll_into_view(self, widget: tk.Misc) -> None:
-        """Scroll so a widget inside the area is fully visible."""
+    def scroll_into_view(self, widget: tk.Misc, margin: int = 2 * SPACE) -> None:
+        """Scroll so a widget inside the area is fully visible, with a little of its neighbour showing past it."""
         self.update_idletasks()
         total = max(1, self.inner.winfo_reqheight())
         top = widget.winfo_rooty() - self.inner.winfo_rooty()
         bottom = top + widget.winfo_height()
         view_top, view_bottom = (fraction * total for fraction in self.canvas.yview())
         if top < view_top:
-            self.canvas.yview_moveto(top / total)
+            self.canvas.yview_moveto(max(0, top - margin) / total)
         elif bottom > view_bottom:
-            self.canvas.yview_moveto((bottom - (view_bottom - view_top)) / total)
+            self.canvas.yview_moveto(min(total, bottom + margin - (view_bottom - view_top)) / total)
 
     def to_top(self) -> None:
         """Scroll back to the top."""

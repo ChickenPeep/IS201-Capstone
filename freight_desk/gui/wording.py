@@ -106,15 +106,18 @@ def duplicate_rows(order: Order, first: Order | None) -> list[tuple[str, str, st
 
 
 def recommended_note(options: list[dict], declined: set[str]) -> str | None:
-    """Return the label for the recommended choice, saying so honestly when it is over the price cap."""
+    """Return the label for the recommended choice; over the cap it says why it is still the pick.
+
+    The choice's own "Over the price cap" warning shows right under this label, so it isn't repeated here.
+    """
     primary = next((o for o in options if o.get("primary")), None)
     if primary is None:
         return None
     if not primary.get("above_cap"):
         return "Recommended"
     if declined:
-        return "Cheapest that hasn't declined, over the cap"
-    return "Cheapest choice, over the cap"
+        return "Cheapest that hasn't declined"
+    return "Cheapest choice"
 
 
 def inbox_heading(results: list[dict]) -> str:

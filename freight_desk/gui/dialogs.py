@@ -19,24 +19,24 @@ log = logging.getLogger(__name__)
 class Dialog(tk.Toplevel):
     """A themed modal panel over the main window: a title, a body, and a row of buttons at the bottom right."""
 
-    WIDTH = 440
-    TEXT_WIDTH = WIDTH - 2 * 24 - 2 * SPACE  # dialog text wraps here, so the panel keeps its width as messages change
+    WIDTH = 480
+    PAD = 24
+    TEXT_WIDTH = WIDTH - 2 * PAD  # dialog text wraps here, so the panel keeps its width as messages change
 
     def __init__(self, root: tk.Misc, title: str, on_close=None) -> None:
         """Build the empty panel; subclasses fill self.body and add buttons with self.button()."""
         super().__init__(root)
         c = parts.colors()
         self.withdraw()  # placed before it is shown, so it never flashes at a default spot
-        self.title(title)
-        self.configure(background=c["bg"])
+        self.title("Freight Desk")  # the question itself is the panel's heading; the title bar needn't repeat it
+        self.configure(background=c["surface"])  # the window's own frame is the edge: no card inside a window
         self.resizable(False, False)
         self.transient(root.winfo_toplevel())
         self.on_close = on_close
         self.gate = parts.KeyGate()
         self.gate.hold()  # the key that opened the dialog may still be down
-        self.card = widgets.Card(self, padding=24, ground=c["bg"])
-        self.card.pack(fill="both", expand=True, padx=SPACE, pady=SPACE)
-        self.body = self.card.body
+        self.body = parts.frame(self, ground=c["surface"])
+        self.body.pack(fill="both", expand=True, padx=self.PAD, pady=self.PAD)
         self.text(self.body, title, kind="section").pack(fill="x")
         self.content = parts.frame(self.body)
         self.content.pack(fill="both", expand=True, pady=(12, 0))
@@ -115,7 +115,6 @@ class EditField(Dialog):
     def __init__(self, root: tk.Misc, po: str, order, start_field: str, on_save, on_close=None) -> None:
         """Build the dialog; on_save(field, text) raises ValueError with a plain message when the value is refused."""
         super().__init__(root, f"Edit a field · {po}", on_close)
-        c = parts.colors()
         self.order, self.on_save = order, on_save
         self.names = [name for _field, name in fmt.EDIT_FIELDS]
         self.fields = {name: field for field, name in fmt.EDIT_FIELDS}
@@ -143,7 +142,6 @@ class EditField(Dialog):
         for key in ("<Return>", "<KP_Enter>"):
             self.entry.bind(key, lambda _e: (self.keyed(self.save), "break")[1])
         self._load_value()
-        self.configure(background=c["bg"])
         self.present(self.entry)
 
     @property

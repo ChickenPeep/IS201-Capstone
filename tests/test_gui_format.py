@@ -138,6 +138,13 @@ class OptionTests(unittest.TestCase):
         self.assertEqual(fmt.over_cap_question(22.41), "This is $22.41 over the cap. Book anyway?")
         self.assertEqual(fmt.over_cap_question(None), "This is over the price cap. Book anyway?")
 
+    def test_over_cap_detail_names_the_carrier_the_price_and_the_cap(self):
+        order = make_order(po_number="4600186", order_id="4600186", options=[{"carrier_id": "GLTR", "price": 665.36}])
+        self.assertEqual(fmt.over_cap_detail(order, "GLTR", "Great Lakes Transit", 22.41),
+                         "Great Lakes Transit charges $665.36. The cap for PO 4600186 is $642.95.")
+        self.assertEqual(fmt.over_cap_detail(order, "GLTR", "Great Lakes Transit", None),
+                         "Great Lakes Transit charges $665.36 for PO 4600186.")
+
     def test_price_cards_flag_problems_in_plain_words(self):
         order = make_order(options=[
             {"label": "As ordered", "carrier_name": None, "price": None, "workable": False,

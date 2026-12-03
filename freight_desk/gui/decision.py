@@ -5,10 +5,15 @@ import tkinter as tk
 from datetime import date
 
 from freight_desk.gui import format as fmt
-from freight_desk.gui import parts, widgets
+from freight_desk.gui import parts, widgets, wording
 from freight_desk.gui.parts import SPACE, label
 
 MAX_TILES = 3  # more priced options than this are compared as rows instead of side-by-side tiles
+
+# What a price tile's own button says, by the action it runs.
+_TILE_BUTTON = {"confirm": "Book as ordered", "accept_suggestion": "Use this address", "choose_carrier": "Book"}
+# Which action books a priced option that isn't a carrier choice, by the option's label.
+_LABEL_ACTION = {"As ordered": "confirm", "Suggested address": "accept_suggestion"}
 
 
 def _bullets(parent: tk.Misc, lines: list[str], kind: str = "body", tone: str = "text") -> None:
@@ -17,7 +22,7 @@ def _bullets(parent: tk.Misc, lines: list[str], kind: str = "body", tone: str = 
         row = parts.frame(parent)
         row.pack(fill="x", pady=(4, 0))
         label(row, "•", kind=kind, tone="muted").pack(side="left", anchor="n", padx=(0, SPACE))
-        label(row, fmt.plain_message(line), kind=kind, tone=tone, wrap=True).pack(side="left", fill="x", expand=True)
+        label(row, line, kind=kind, tone=tone, wrap=True).pack(side="left", fill="x", expand=True)
 
 
 def _caption(parent: tk.Misc, text: str, top: int = 24) -> None:
@@ -38,7 +43,7 @@ def _ship_line(desk, order) -> str:
     return fmt.DOT.join(parts_of_line)
 
 
-def _suggestion(parent: tk.Misc, suggestion: dict) -> None:
+def _suggestion(parent: tk.Misc, suggestion: dict, names: dict) -> None:
     """Show the suggested fix and its evidence in a softly tinted box."""
     c = parts.colors()
     soft = widgets.pill_colors("fixed", c["surface"])[0]
@@ -47,42 +52,59 @@ def _suggestion(parent: tk.Misc, suggestion: dict) -> None:
     inner = parts.frame(box, ground=soft)
     inner.pack(fill="x", padx=16, pady=12)
     label(inner, "Suggested fix", kind="caption", tone="accent", bold=True).pack(fill="x")
-    label(inner, fmt.suggestion_text(suggestion), bold=True, wrap=True).pack(fill="x", pady=(4, 0))
-    _bullets(inner, list(suggestion.get("evidence", [])), kind="caption", tone="muted")
+    label(inner, wording.readable(fmt.suggestion_text(suggestion), names), bold=True, wrap=True).pack(fill="x",
+                                                                                                    pady=(4, 0))
+    evidence = [wording.readable(line, names) for line in suggestion.get("evidence", [])]
+    _bullets(inner, [line[:1].upper() + line[1:] for line in evidence], kind="caption", tone="muted")
 
 
-def _tile(parent: tk.Misc, card: dict, recommended: bool) -> widgets.Card:
-    """Build one side-by-side price tile."""
+def _compare(parent: tk.Misc, rows: list[tuple[str, str, str]]) -> None:
+    """Compare a duplicate PO with its first copy, one differing field per row."""
+    _caption(parent, "How this copy differs from the first", top=16)
+    table = parts.frame(parent)
+    table.pack(fill="x")
+    table.columnconfigure((1, 2), minsize=120)
+    for column, words in ((1, "First copy"), (2, "This copy")):
+        label(table, words, kind="caption", tone="muted").grid(row=0, column=column, sticky="w", padx=(0, 32))
+    for number, (name, first, this) in enumerate(rows, start=1):
+        label(table, name, tone="muted").grid(row=number, column=0, sticky="w", padx=(0, 32), pady=(4, 0))
+        label(table, first).grid(row=number, column=1, sticky="w", padx=(0, 32), pady=(4, 0))
+        label(table, this, bold=True).grid(row=number, column=2, sticky="w", padx=(0, 32), pady=(4, 0))
+
+
+def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets.Card:
+    """Build one side-by-side price tile, with the button that books it at the bottom."""
     tile = widgets.Card(parent, padding=16)
-    tile.set_selected(recommended)
+    tile.set_selected(note is not None)
     body = tile.body
-    top = parts.frame(body)
-    top.pack(fill="x")
-    label(top, card["label"], kind="caption", tone="muted", bold=True).pack(side="left")
-    if recommended:
-        label(top, "Recommended", kind="caption", tone="accent", bold=True).pack(side="right")
+    if make_button is not None:
+        make_button(body).pack(side="bottom", anchor="w", pady=(12, 0))
+    label(body, card["label"], kind="caption", tone="muted", bold=True, wrap=True).pack(fill="x")
     label(body, card["price"], kind="title").pack(fill="x", pady=(4, 0))
     if card["detail"]:
         label(body, card["detail"], kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(4, 0))
     for flag in card["flags"]:
         label(body, flag, kind="caption", tone="danger", wrap=True).pack(fill="x", pady=(4, 0))
+    if note:
+        label(body, note, kind="caption", tone="accent", bold=True, wrap=True).pack(fill="x", pady=(4, 0))
     return tile
 
 
-def _tiles(parent: tk.Misc, cards: list[dict], recommended: int | None) -> None:
-    """Lay out up to three price tiles side by side, equal widths."""
+def _tiles(parent: tk.Misc, cards: list[dict], recommended: int | None, note: str | None, buttons: dict) -> None:
+    """Lay out up to three price tiles side by side, equal widths and heights."""
     row = parts.frame(parent)
     row.pack(fill="x")
     for index, card in enumerate(cards):
-        row.columnconfigure(index, weight=1, uniform="tile")
-        tile = _tile(row, card, index == recommended)
-        tile.grid(row=0, column=index, sticky="nsew", padx=(0 if index == 0 else SPACE, 0))
+        if index:  # a fixed gap column, so every tile column gets the same width
+            row.columnconfigure(2 * index - 1, minsize=SPACE)
+        row.columnconfigure(2 * index, weight=1, uniform="tile")
+        tile = _tile(row, card, note if index == recommended else None, buttons.get(index))
+        tile.grid(row=0, column=2 * index, sticky="nsew")
 
 
-def _rows(parent: tk.Misc, cards: list[dict], recommended: int | None, row_buttons: dict) -> None:
-    """Compare many priced options as rows (name, details and warnings, price) with each one's Book button on its row."""
-    # Rows follow the buttons' numbering, so the recommended carrier (button 1) is on top.
-    position = {card_index: number for number, card_index in enumerate(row_buttons)}
+def _rows(parent: tk.Misc, cards: list[dict], recommended: int | None, note: str | None, buttons: dict) -> None:
+    """Compare many priced options as rows (name, note, details, warnings | price, Book), recommended on top."""
+    position = {card_index: number for number, card_index in enumerate(buttons)}  # rows follow button numbers
     ordered = sorted(range(len(cards)), key=lambda i: position.get(i, len(cards) + i))
     for drawn, index in enumerate(ordered):
         card = cards[index]
@@ -90,28 +112,26 @@ def _rows(parent: tk.Misc, cards: list[dict], recommended: int | None, row_butto
             parts.rule(parent).pack(fill="x")
         row = parts.frame(parent)
         row.pack(fill="x", pady=SPACE)
-        make_button = row_buttons.get(index)
+        make_button = buttons.get(index)
         if make_button is not None:
             make_button(row).pack(side="right", anchor="center")
-        right = parts.frame(row)
-        right.pack(side="right", anchor="center", padx=(16, 8))
-        label(right, card["price"], bold=True).pack(anchor="e")
-        if index == recommended:
-            label(right, "Recommended", kind="caption", tone="accent", bold=True).pack(anchor="e")
+        label(row, card["price"], bold=True).pack(side="right", anchor="center", padx=(16, SPACE))
         left = parts.frame(row)
         left.pack(side="left", fill="x", expand=True)
         label(left, card["label"], bold=True).pack(fill="x")
-        line = parts.frame(left)
-        line.pack(fill="x")
+        if index == recommended and note:
+            label(left, note, kind="caption", tone="accent", bold=True, wrap=True).pack(fill="x")
         if card["detail"]:
-            label(line, card["detail"], kind="caption", tone="muted").pack(side="left")
+            label(left, card["detail"], kind="caption", tone="muted", wrap=True).pack(fill="x")
         if card["flags"]:
-            joiner = fmt.DOT if card["detail"] else ""
-            label(line, joiner + fmt.DOT.join(card["flags"]), kind="caption", tone="danger").pack(side="left")
+            label(left, fmt.DOT.join(card["flags"]), kind="caption", tone="danger", wrap=True).pack(fill="x")
 
 
-def _carrier_option(options: list[dict], order_option: dict) -> int | None:
-    """Return the position of the choice that books this priced option's carrier, or None."""
+def _option_for(options: list[dict], order_option: dict) -> int | None:
+    """Return the position of the choice that books this priced option, or None."""
+    action = _LABEL_ACTION.get(order_option.get("label", ""))
+    if action:
+        return next((i for i, o in enumerate(options) if o["action"] == action), None)
     carrier_id = order_option.get("carrier_id")
     if not carrier_id:
         return None
@@ -119,30 +139,41 @@ def _carrier_option(options: list[dict], order_option: dict) -> int | None:
                  if o["action"] == "choose_carrier" and o.get("args", {}).get("carrier_id") == carrier_id), None)
 
 
-def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], today: date, on_option) -> dict:
-    """Draw the decision panel for one queued order; return {"buttons", "message", "flow"}.
-
-    The facts, evidence and prices go in parent (which scrolls); the choice buttons go in footer, which stays
-    in view at the bottom of the panel. A carrier's Book button sits on its own row when many carriers are
-    compared. on_option(index) runs when a button is pressed; buttons are in the same order as options, so
-    number shortcuts and buttons always agree.
-    """
+def _header(parent: tk.Misc, desk, order, today: date, names: dict, compared: bool) -> None:
+    """Draw who and what the order is, the headline, its evidence and where it ships."""
     head = parts.frame(parent)
     head.pack(fill="x")
     widgets.Pill(head, fmt.reason_short(order.reason_code), "needs_you").pack(side="left")
     urgent = fmt.due_urgent(order.due_date, today)
     label(head, fmt.due_text(order.due_date, today), kind="caption", tone="danger" if urgent else "muted",
           bold=urgent).pack(side="right")
-    label(parent, f"{fmt.po_label(order.order_id)} · {order.school_name or 'School name missing'}", kind="title",
-          wrap=True).pack(fill="x", pady=(12, 0))
-    label(parent, fmt.size_text(order), tone="muted").pack(fill="x", pady=(4, 0))
-
+    label(parent, order.school_name or "School name missing", kind="title", wrap=True).pack(fill="x", pady=(12, 0))
+    label(parent, f"{fmt.po_label(order.order_id)}{fmt.DOT}{fmt.size_text(order)}", tone="muted",
+          wrap=True).pack(fill="x", pady=(4, 0))
     parts.rule(parent).pack(fill="x", pady=16)
     label(parent, order.reason_text, kind="section", wrap=True).pack(fill="x")
-    _bullets(parent, list(order.evidence))
+    if not compared:  # a duplicate's comparison table already says which fields differ
+        _bullets(parent, wording.evidence_lines(order, names))
     label(parent, _ship_line(desk, order), kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(12, 0))
+
+
+def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], today: date, on_option) -> dict:
+    """Draw the decision panel for one queued order; return {"buttons", "message", "flow"}.
+
+    The facts and evidence go in parent (which scrolls). The choices go in footer, which stays in view at the
+    bottom of the panel: up to three priced options as tiles, each with its own button, then the other choices.
+    Many carriers are compared as rows in parent instead, each with its Book button. on_option(index) runs when
+    a button is pressed; buttons follow the order of options, so number shortcuts and buttons always agree.
+    """
+    names = wording.customer_names(desk.ref)
+    rows = []
+    if order.reason_code == "DUPLICATE_PO":
+        rows = wording.duplicate_rows(order, desk.store.get_order(order.order_id.partition("#")[0]))
+    _header(parent, desk, order, today, names, compared=bool(rows))
+    if rows:
+        _compare(parent, rows)
     if order.suggestion:
-        _suggestion(parent, order.suggestion)
+        _suggestion(parent, order.suggestion, names)
 
     specs = fmt.button_specs(options)
     buttons: list[widgets.Button | None] = [None] * len(specs)
@@ -157,27 +188,27 @@ def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], t
             return buttons[index]
         return build
 
+    parts.rule(footer).pack(fill="x")
     if order.options:
-        cards = fmt.price_cards(order, desk.declined_carriers(order.order_id))
+        declined = desk.declined_carriers(order.order_id)
+        cards = fmt.price_cards(order, declined)
         recommended = fmt.recommended_card(order, options)
+        note = wording.recommended_note(options, declined)
+        linked = sorted((choice, card) for card, choice in
+                        ((i, _option_for(options, o)) for i, o in enumerate(order.options)) if choice is not None)
+        card_buttons = {card: make(choice, _TILE_BUTTON.get(options[choice]["action"])) for choice, card in linked}
         if len(cards) <= MAX_TILES:
-            _caption(parent, "Prices, side by side")
-            _tiles(parent, cards, recommended)
+            _caption(footer, "Your choices", top=16)
+            _tiles(footer, cards, recommended, note, card_buttons)
         else:
             _caption(parent, "Your decision: pick a carrier")
-            choices = {i: _carrier_option(options, o) for i, o in enumerate(order.options)}
-            linked = sorted((choice, i) for i, choice in choices.items() if choice is not None)
-            row_buttons = {card_index: make(choice, "Book") for choice, card_index in linked}
-            _rows(parent, cards, recommended, row_buttons)
+            _rows(parent, cards, recommended, note, card_buttons)
 
-    parts.rule(footer).pack(fill="x")
     message = label(footer, "", tone="danger", wrap=True)  # packed above the button row only when there is a problem
     flow = parts.Flow(footer, gap=SPACE // 2)
     flow.pack(fill="x", pady=(12, 0))
-    for group in ("decide", "more"):
-        members = [i for i, spec in enumerate(specs) if spec["group"] == group and buttons[i] is None]
-        if group == "more" and members and flow.items:
-            flow.add(parts.frame(flow, width=SPACE * 2, height=1))  # a little air between the decision and the rest
-        for index in members:
-            flow.add(make(index)(flow))
+    rest = [i for i in range(len(specs)) if buttons[i] is None]
+    rest.sort(key=lambda i: (specs[i]["group"] != "decide", i))  # the decision first, then edit, hold and cancel
+    for index in rest:
+        flow.add(make(index)(flow))
     return {"buttons": buttons, "message": message, "flow": flow}

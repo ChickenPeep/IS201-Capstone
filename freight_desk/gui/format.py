@@ -274,6 +274,15 @@ def over_cap_question(amount: float | None) -> str:
     return f"This is {money(amount)} over the cap. Book anyway?"
 
 
+def over_cap_detail(order: Order, carrier_id: str, carrier_name: str | None, amount: float | None) -> str:
+    """Write the line under the over-cap question: who charges what, and what the cap is."""
+    price = next((o.get("price") for o in order.options if o.get("carrier_id") == carrier_id), None)
+    who = f"{carrier_name or 'This carrier'} charges {money(price)}" if price is not None else "This choice"
+    if amount is None or price is None:
+        return f"{who} for {po_label(order.order_id)}."
+    return f"{who}. The cap for {po_label(order.order_id)} is {money(price - amount)}."
+
+
 def price_cards(order: Order, declined: set[str] | None = None) -> list[dict]:
     """Describe each priced option for side-by-side comparison: label, price, detail line and plain warnings."""
     declined = declined or set()
