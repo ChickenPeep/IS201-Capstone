@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime
@@ -172,6 +173,29 @@ class DeskTests(unittest.TestCase):
         self.assertIn("locked.csv", results[0]["errors"][0])
         self.assertTrue((self.desk.paths.processed / "locked.csv").exists())
         self.assertEqual(self.desk.poll_inbox(), [])  # never read twice
+
+    def test_inbox_problems_say_whether_the_file_was_moved_or_read(self):
+        inbox = self.desk.paths.inbox
+        inbox.mkdir(parents=True, exist_ok=True)
+        (inbox / "binary.csv").write_bytes(b"\xff\xfe\x00P\x00O\x81\x8d")
+        results = self.desk.poll_inbox()
+        self.assertEqual(results[0]["problem"], "read")
+        self.assertIn("isn't plain CSV text", results[0]["errors"][0])
+        self.assertNotIn("codec", results[0]["errors"][0])
+        self.desk.paths.processed.rename(self.folder / "elsewhere")
+        self.desk.paths.processed.write_text("not a folder", encoding="utf-8")
+        (inbox / "morning.csv").write_text(GOOD_ROW, encoding="utf-8")
+        self.assertEqual(self.desk.poll_inbox()[0]["problem"], "move")
+
+    def test_a_day_that_cannot_be_opened_again_says_so_plainly(self):
+        self.desk.paths.archive.parent.mkdir(parents=True, exist_ok=True)
+        self.desk.paths.archive.write_text("not a folder", encoding="utf-8")
+        with mock.patch("freight_desk.gui.desk.Store", side_effect=sqlite3.OperationalError("disk I/O error")), \
+                self.assertLogs("freight_desk", level="ERROR"):
+            with self.assertRaises(ValueError) as caught:
+                self.desk.start_new_day("summer_rush_day")
+        self.assertIn("Close Freight Desk and open it again", str(caught.exception))
+        self.assertNotIn("disk I/O", str(caught.exception))
 
     def test_a_failed_archive_keeps_today_open_and_says_so_plainly(self):
         for _ in range(5):

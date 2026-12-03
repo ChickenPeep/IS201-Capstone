@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import shutil
+import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
@@ -135,6 +137,14 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(len(result.errors), 1)
         self.assertIn("does_not_exist.csv", result.errors[0])
         self.assertIn("could not read", result.errors[0])
+
+    def test_a_binary_file_gets_a_plain_sentence_not_the_decoder_error(self):
+        folder = Path(tempfile.mkdtemp())
+        path = folder / "scan.csv"
+        path.write_bytes(b"\xff\xfe\x00P\x00O\x81\x8d")
+        result = read_order_file(path)
+        self.assertEqual(result.errors, ["scan.csv: this file isn't plain CSV text, so it couldn't be read"])
+        shutil.rmtree(folder)
 
     def test_non_numeric_weight_becomes_none(self):
         order = read_order_file(FIX / "cells.csv").orders[0]

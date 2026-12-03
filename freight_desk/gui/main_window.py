@@ -6,7 +6,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog
 
-from freight_desk.gui import chrome, dialogs, parts, widgets
+from freight_desk.gui import chrome, dialogs, parts, widgets, wording
 from freight_desk.gui import format as fmt
 from freight_desk.gui.desk import Desk
 from freight_desk.gui.orders_tab import OrdersView
@@ -220,9 +220,13 @@ class MainWindow:
             results = self.desk.poll_inbox()
             problems = [error for result in results for error in result["errors"]]
             if problems:
-                self.banner.show("A file in the inbox couldn't be read", problems)
+                self.banner.show(wording.inbox_heading(results), problems)
             if results:
                 self.refresh()
+        except Exception:  # noqa: BLE001 - a plain banner; the details go to the log, and the watcher keeps going
+            log.exception("Checking the inbox failed")
+            self.banner.show(wording.INBOX_STOPPED, ["Something went wrong while looking for new order files. "
+                                                     "Freight Desk will look again in a few seconds."])
         finally:
             if not self.closed:
                 self._schedule_inbox()

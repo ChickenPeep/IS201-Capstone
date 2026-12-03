@@ -131,8 +131,13 @@ def read_order_file(path: Path) -> IntakeResult:
         frame = pd.read_csv(path, dtype=str, keep_default_na=False)
     except pd.errors.EmptyDataError:
         return IntakeResult(errors=[f"{name}: empty file"])
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
-        return IntakeResult(errors=[f"{name}: could not read file ({exc})"])
+    except UnicodeDecodeError:
+        return IntakeResult(errors=[f"{name}: this file isn't plain CSV text, so it couldn't be read"])
+    except OSError as exc:
+        reason = (exc.strerror or type(exc).__name__).rstrip(".").lower()
+        return IntakeResult(errors=[f"{name}: could not read the file ({reason})"])
+    except ValueError:  # pandas' ParserError: rows with the wrong number of cells, broken quoting
+        return IntakeResult(errors=[f"{name}: the rows don't line up as CSV columns, so it couldn't be read"])
 
     frame = frame.fillna("")  # short rows come back as NaN even with keep_default_na=False
     frame.columns = [str(column).strip() for column in frame.columns]

@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import unittest
+
+from freight_desk.gui import wording
+from tests.helpers import make_order
+
+NAMES = {"C053": "Willowquist Middle School", "C017": "Heronmoor Middle School", "C020": "Kestrelwick High School"}
+
+
+class ReadableTests(unittest.TestCase):
+    def test_customer_codes_become_school_names(self):
+        self.assertEqual(wording.readable("New destination for customer C053: 1 MAIN ST, OSHKOSH, WI 54901", NAMES),
+                         "New destination for Willowquist Middle School: 1 Main St, Oshkosh, WI 54901")
+        self.assertEqual(wording.readable("customer C053's known address", NAMES),
+                         "Willowquist Middle School's known address")
+        self.assertEqual(wording.readable("Heronmoor Middle School (C017) starts school", NAMES),
+                         "Heronmoor Middle School starts school")
+        self.assertEqual(wording.readable("is 100% like C020 Kestrelwick High School", NAMES),
+                         "is 100% like Kestrelwick High School")
+
+    def test_an_unknown_customer_code_keeps_a_plain_word(self):
+        self.assertEqual(wording.readable("customer C999's known address", NAMES), "customer C999's known address")
+
+    def test_uppercase_addresses_read_in_title_case_but_codes_stay(self):
+        self.assertEqual(wording.readable("8710 LAKESHORE RD, MARSHFIELD, WI 54449 (12 past orders)", {}),
+                         "8710 Lakeshore Rd, Marshfield, WI 54449 (12 past orders)")
+        self.assertEqual(wording.readable("ZIP table: 53140 is KENOSHA, WI", {}), "ZIP table: 53140 is Kenosha, WI")
+        self.assertEqual(wording.readable("'KEOSHA' is 92% like KENOSHA and the state WI matches", {}),
+                         "'Keosha' is 92% like Kenosha and the state WI matches")
+        self.assertEqual(wording.readable("4510 N HERITAGE CT (7 past orders)", {}), "4510 N Heritage Ct (7 past orders)")
+        self.assertEqual(wording.readable("product list: PAP-100 is 900 lb per pallet of FUR-310", {}),
+                         "product list: PAP-100 is 900 lb per pallet of FUR-310")
+        self.assertEqual(wording.readable("one LTL truck, PO 10 and the ZIP", {}), "one LTL truck, PO 10 and the ZIP")
+
+    def test_iso_dates_and_field_names_are_written_for_people(self):
+        self.assertEqual(wording.readable("due 2026-07-28, ships 2026-07-30", {}), "due Jul 28, ships Jul 30")
+        self.assertEqual(wording.readable("arrival_time, pallets, weight_lb", {}), "arrival time, pallets, weight")
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_a_line_that_repeats_the_headline_keeps_only_what_is_new(self):
+        order = make_order(reason_code="DATES_BACKWARDS", reason_text="Due date before ship date",
+                           evidence=["Due date before ship date: due 2026-07-28, ships 2026-07-30"])
+        self.assertEqual(wording.evidence_lines(order, {}), ["Due Jul 28, ships Jul 30"])
+
+    def test_other_lines_are_only_made_readable(self):
+        order = make_order(reason_code="ADDR_NEW_DESTINATION", reason_text="New destination: never shipped here",
+                           evidence=["New destination for customer C053: 1 MAIN ST, OSHKOSH, WI 54901"])
+        self.assertEqual(wording.evidence_lines(order, NAMES),
+                         ["New destination for Willowquist Middle School: 1 Main St, Oshkosh, WI 54901"])
+
+    def test_a_duplicate_says_which_fields_differ(self):
+        order = make_order(reason_code="DUPLICATE_PO", reason_text="Duplicate PO number, contents differ",
+                           evidence=["Duplicate PO number, contents differ: arrival_time, pallets, weight_lb"])
+        self.assertEqual(wording.evidence_lines(order, {}),
+                         ["Differs from the first copy in: arrival time, pallets, weight"])
+
+
+class DuplicateRowsTests(unittest.TestCase):
+    def test_rows_compare_the_differing_fields_as_entered(self):
+        first = make_order(entered={"pallets": "3", "weight_lb": "1,000 lb", "arrival_time": "09:10", "zip": "54901"})
+        copy = make_order(po_number="10001", reason_code="DUPLICATE_PO",
+                          evidence=["Duplicate PO number, contents differ: arrival_time, pallets, weight_lb"],
+                          entered={"pallets": "4", "weight_lb": "1200", "arrival_time": "11:45", "zip": "54901"})
+        self.assertEqual(wording.duplicate_rows(copy, first), [
+            ("Arrived", "9:10 AM", "11:45 AM"), ("Pallets", "3", "4"), ("Weight (lb)", "1,000 lb", "1200")])
+
+    def test_no_first_copy_means_no_rows(self):
+        self.assertEqual(wording.duplicate_rows(make_order(reason_code="DUPLICATE_PO"), None), [])
+
+
+class RecommendedNoteTests(unittest.TestCase):
+    def options(self, primary_above_cap):
+        return [{"action": "choose_carrier", "primary": True, "above_cap": primary_above_cap,
+                 "args": {"carrier_id": "GLTR"}, "label": "Book Great Lakes Transit $665.36"},
+                {"action": "choose_carrier", "args": {"carrier_id": "LAKE"}, "label": "Book Lakeshore"}]
+
+    def test_the_usual_word_is_recommended(self):
+        self.assertEqual(wording.recommended_note(self.options(False), {"LAKE"}), "Recommended")
+
+    def test_over_the_cap_after_declines_it_says_so_honestly(self):
+        self.assertEqual(wording.recommended_note(self.options(True), {"LAKE"}),
+                         "Cheapest that hasn't declined, over the cap")
+
+    def test_over_the_cap_without_declines_says_over_the_cap(self):
+        self.assertEqual(wording.recommended_note(self.options(True), set()), "Cheapest choice, over the cap")
+
+
+class FileProblemTests(unittest.TestCase):
+    def test_banner_headings_are_accurate(self):
+        self.assertEqual(wording.INBOX_UNREADABLE, "A file in the inbox couldn't be read")
+        self.assertIn("is it open in another program?", wording.INBOX_UNMOVABLE)
+
+    def test_the_inbox_heading_names_what_went_wrong(self):
+        move = [{"file": "a.csv", "count": 0, "errors": ["a"], "problem": "move"}]
+        read = [{"file": "b.csv", "count": 0, "errors": ["b"], "problem": "read"}]
+        columns = [{"file": "c.csv", "count": 0, "errors": ["c: missing column(s): zip"]}]
+        self.assertEqual(wording.inbox_heading(move), wording.INBOX_UNMOVABLE)
+        self.assertEqual(wording.inbox_heading(read + columns), wording.INBOX_UNREADABLE)
+        self.assertEqual(wording.inbox_heading(move + read), wording.INBOX_MIXED)
+
+
+if __name__ == "__main__":
+    unittest.main()

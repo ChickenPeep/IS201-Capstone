@@ -5,6 +5,7 @@ so the whole working day can be driven (and tested) without a screen.
 """
 from __future__ import annotations
 
+import logging
 import shutil
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,6 +22,8 @@ from freight_desk.settings import Settings, load_settings
 from freight_desk.store import Store
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+log = logging.getLogger(__name__)
 
 # Engine actions a queue option may name, other than edit_field (which needs a field and a value).
 SIMPLE_ACTIONS = {"accept_suggestion", "confirm", "choose_carrier", "hold", "release", "cancel"}
@@ -139,13 +142,22 @@ class Desk:
                 self.paths.archive.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(self.paths.db), str(_free_path(self.paths.archive, f"freight_desk-{stamp}", ".db")))
             except OSError as error:
-                self.store = Store(self.paths.db)
-                self._open_day(self.day.name, fresh=False)
+                self._reopen_today()
                 raise ValueError(f"Today couldn't be moved to the archive folder ({_reason(error)}), so the new day "
                                  "didn't start. Today is still open.") from error
         self.store = Store(self.paths.db)
         self._open_day(name, fresh=True)
         return list(self.day_errors)
+
+    def _reopen_today(self) -> None:
+        """Open today's database and day again after a failed archive; a failure there is said in plain words."""
+        try:
+            self.store = Store(self.paths.db)
+            self._open_day(self.day.name, fresh=False)
+        except Exception as error:  # noqa: BLE001 - sqlite and file errors alike; the details go to the log
+            log.exception("Reopening today's database failed")
+            raise ValueError("Today couldn't be moved to the archive folder, and it couldn't be opened again either. "
+                             "Nothing was deleted. Close Freight Desk and open it again.") from error
 
     # ---------------------------------------------------------------- order files
 
@@ -158,7 +170,7 @@ class Desk:
         return len(result.orders), list(result.errors)
 
     def poll_inbox(self) -> list[dict]:
-        """Move each inbox CSV to processed/, then bring it in from there; return {"file", "count", "errors"} per file.
+        """Move each inbox CSV to processed/, then bring it in; return {"file", "count", "problem", "errors"} per file.
 
         Moving first means a file is never read twice. A file that can't be moved stays in the inbox unread and is
         reported once (not on every look); a file that can't be read reports why in its errors.
@@ -175,7 +187,7 @@ class Desk:
             except OSError as error:
                 if path.name not in self._unmovable:
                     self._unmovable.add(path.name)
-                    results.append({"file": path.name, "count": 0, "errors": [
+                    results.append({"file": path.name, "count": 0, "problem": "move", "errors": [
                         f"{path.name} couldn't be moved to inbox/processed ({_reason(error)}), so it wasn't read. "
                         "It will be read once it can be moved."]})
                 continue
@@ -184,7 +196,7 @@ class Desk:
                 count, errors = self._bring_in(moved)
             except OSError as error:
                 count, errors = 0, [f"{path.name} couldn't be read ({_reason(error)}). It is in inbox/processed."]
-            results.append({"file": path.name, "count": count, "errors": errors})
+            results.append({"file": path.name, "count": count, "problem": "read", "errors": errors})
         return results
 
     def import_file(self, path: Path) -> tuple[int, list[str]]:
