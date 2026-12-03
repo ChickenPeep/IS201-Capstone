@@ -286,8 +286,24 @@ def clean_cut(container: tk.Misc, limit: int, minimum: int = 48) -> int:
     return int(cut) if cut >= minimum else int(limit)
 
 
+def wheel_steps(delta: int, num: int | None, system: str) -> int:
+    """Turn one wheel event into scroll steps (positive scrolls down).
+
+    Windows and X11 report 120 per notch (a precision touchpad sends smaller pieces), so the delta is divided
+    by 120, at least one step and keeping its direction. Only a Mac (aqua) sends small raw deltas to use as they are."""
+    if num in (4, 5):  # X11 sends buttons instead of a delta
+        delta = 120 if num == 4 else -120
+    if not delta:
+        return 0
+    if system == "aqua" and abs(delta) < 120:
+        return -delta
+    steps = -round(delta / 120)
+    return steps or (-1 if delta > 0 else 1)
+
+
 def route_mousewheel(root: tk.Misc) -> None:
     """Send mouse-wheel scrolling to the scrolling area under the pointer, wherever inside it the pointer is."""
+    system = root.tk.call("tk", "windowingsystem")
 
     def scroll(event) -> None:
         target = root.winfo_containing(event.x_root, event.y_root)
@@ -295,10 +311,7 @@ def route_mousewheel(root: tk.Misc) -> None:
             target = target.master
         if target is None:
             return
-        delta = event.delta
-        if getattr(event, "num", None) in (4, 5):  # X11 sends buttons instead of a delta
-            delta = 120 if event.num == 4 else -120
-        steps = -round(delta / 120) if abs(delta) >= 120 else -delta
+        steps = wheel_steps(event.delta, getattr(event, "num", None), system)
         if steps:
             target.scroll(int(steps))
 

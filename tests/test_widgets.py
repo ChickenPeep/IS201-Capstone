@@ -9,7 +9,7 @@ except ImportError:  # some Pythons (e.g. Homebrew without python-tk) have no tk
     raise unittest.SkipTest("tkinter is not installed, so the window tests are skipped") from None
 from pathlib import Path
 
-from freight_desk.gui import drawing, theme, widgets
+from freight_desk.gui import drawing, parts, theme, widgets
 
 WIDGETS_SOURCE = Path(widgets.__file__)
 
@@ -76,6 +76,46 @@ class SourceTests(unittest.TestCase):
             widgets.pin_text_scaling(root)
             expected = [("tk", "windowingsystem")] + ([("tk", "scaling", 96 / 72)] if pinned else [])
             self.assertEqual(root.tk.calls, expected, system)
+
+    def test_wheel_steps_on_windows_always_divide_by_120(self):
+        for delta, steps in ((120, -1), (-120, 1), (360, -3), (60, -1), (-30, 1), (1, -1), (200, -2), (0, 0)):
+            self.assertEqual(parts.wheel_steps(delta, None, "win32"), steps, delta)
+
+    def test_wheel_steps_use_small_raw_deltas_only_on_a_mac(self):
+        self.assertEqual(parts.wheel_steps(3, None, "aqua"), -3)
+        self.assertEqual(parts.wheel_steps(-2, None, "aqua"), 2)
+        self.assertEqual(parts.wheel_steps(240, None, "aqua"), -2)
+        self.assertEqual(parts.wheel_steps(0, 4, "x11"), -1)  # X11 sends buttons 4 and 5 instead of a delta
+        self.assertEqual(parts.wheel_steps(0, 5, "x11"), 1)
+        self.assertEqual(parts.wheel_steps(3, None, "x11"), -1)
+
+    def test_the_wheel_router_scrolls_by_whole_notches_on_windows(self):
+        class Area(parts.ScrollTarget):
+            def __init__(self):
+                self.master, self.moves = None, []
+
+            def scroll(self, units):
+                self.moves.append(units)
+
+        area = Area()
+
+        class Root(FakeRoot):
+            def __init__(self):
+                super().__init__("win32")
+                self.bound = {}
+
+            def bind_all(self, sequence, callback, add=None):
+                self.bound[sequence] = callback
+
+            def winfo_containing(self, x, y):
+                return area
+
+        root = Root()
+        parts.route_mousewheel(root)
+        wheel = root.bound["<MouseWheel>"]
+        for delta in (30, 30, 30, -120):  # a precision touchpad's small pieces, then one notch back up
+            wheel(type("Event", (), {"delta": delta, "num": "??", "x_root": 0, "y_root": 0})())
+        self.assertEqual(area.moves, [-1, -1, -1, 1])
 
     def test_the_window_pins_text_scaling_right_after_it_is_made(self):
         source = (Path(widgets.__file__).parents[2] / "app.py").read_text(encoding="utf-8")
