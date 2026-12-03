@@ -7,11 +7,15 @@ import re
 import shutil
 import tempfile
 import time
-import tkinter as tk
 import unittest
 from datetime import date
 from pathlib import Path
 from unittest import mock
+
+try:
+    import tkinter as tk
+except ImportError:  # some Pythons (e.g. Homebrew without python-tk) have no tkinter
+    raise unittest.SkipTest("tkinter is not installed, so the window tests are skipped") from None
 
 from freight_desk.gui import decision, dialogs, drawing, parts, theme, widgets, wording
 from freight_desk.gui import format as fmt

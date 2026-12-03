@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import re
-import tkinter as tk
 import unittest
+
+try:
+    import tkinter as tk
+except ImportError:  # some Pythons (e.g. Homebrew without python-tk) have no tkinter
+    raise unittest.SkipTest("tkinter is not installed, so the window tests are skipped") from None
 from tkinter import font as tkfont
 
 from freight_desk.gui import theme
