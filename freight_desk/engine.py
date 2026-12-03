@@ -147,6 +147,13 @@ def reason_text(code: str | None) -> str:
     return REASON_TEXT.get(code or "", GENERIC_REASON)
 
 
+def _is_blank(value: object) -> bool:
+    """True for a missing value: blank, or an address with any of its four parts blank."""
+    if isinstance(value, dict):
+        return any(value.get(name) in (None, "") for name in ADDRESS_FIELDS)
+    return value is None or value == ""
+
+
 def _show(value: object) -> str:
     """Write a field value for a person: blank, a date, a whole-number weight or a one-line address."""
     if value is None or value == "":
@@ -721,10 +728,13 @@ class Engine:
         code, suggestion = order.reason_code, order.suggestion
         if code == FIX_UNDONE and suggestion:
             label = FIELD_LABELS.get(suggestion["field"], suggestion["field"])
-            return [
-                _choice(f"Keep the {label} as {_show(suggestion['before'])}", "confirm", code=suggestion["code"]),
-                _choice(f"Use the fixed {label}, {_show(suggestion['after'])}", "accept_suggestion"),
-            ], []
+            keep = _choice(f"Keep the {label} as {_show(suggestion['before'])}", "confirm", code=suggestion["code"])
+            use = _choice(f"Use the fixed {label}, {_show(suggestion['after'])}", "accept_suggestion")
+            if not _is_blank(suggestion["before"]):
+                return [keep, use], []
+            # The fix filled a blank: keeping the blank can't be priced, so the fixed value is recommended,
+            # or Edit (always offered) when there is no fixed value either.
+            return ([use, keep] if not _is_blank(suggestion["after"]) else []), []
         if code == duplicates.DUPLICATE_PO:
             return [_choice("Book as a separate order", "confirm", code=code)], []
         prices = {o.get("label"): o.get("price") for o in order.options}

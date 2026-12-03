@@ -418,6 +418,44 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(order.weight_lb, 1800.0)
         self.assertEqual(order.status, BOOKED)
 
+    def test_after_undoing_a_fix_that_filled_a_blank_the_fixed_value_is_recommended(self):
+        for field, blank in (("due_date", None), ("weight_lb", None), ("city", "")):
+            with self.subTest(field=field):
+                self.store = Store(":memory:")
+                engine = self.engine()
+                engine.ingest([make_order(**{field: blank})])
+                engine.tick()
+                [fix] = self.store.fixes("10001")
+                engine.undo_fix("10001", fix["id"])
+                options = engine.options_for("10001")
+                [primary] = [o for o in options if o.get("primary")]
+                self.assertTrue(primary["label"].startswith("Use the fixed"), primary["label"])
+                self.assertEqual(options[0], primary)
+                self.assertTrue(options[1]["label"].endswith("as (blank)"), "keeping the blank is still offered")
+                getattr(engine, primary["action"])("10001", **primary["args"])
+                self.assertEqual(self.store.get_order("10001").status, BOOKED)
+                self.store.close()
+
+    def test_after_undoing_a_fix_that_changed_a_value_keeping_it_is_still_recommended(self):
+        engine = self.engine()
+        engine.ingest([make_order(weight_lb=18000.0)])
+        engine.tick()
+        [fix] = self.store.fixes("10001")
+        engine.undo_fix("10001", fix["id"])
+        [primary] = [o for o in engine.options_for("10001") if o.get("primary")]
+        self.assertEqual(primary["label"], "Keep the weight as 18000")
+
+    def test_an_undone_fix_with_no_value_either_side_recommends_edit(self):
+        from freight_desk import engine as engine_module
+        order = make_order(due_date=None)
+        order.order_id, order.status, order.reason_code = "10001", NEEDS_YOU, engine_module.FIX_UNDONE
+        order.suggestion = {"code": "DUE_DATE_MISSING", "field": "due_date", "before": None, "after": None,
+                            "evidence": []}
+        self.store.save_order(order)
+        options = self.engine().options_for(order.order_id)
+        [primary] = [o for o in options if o.get("primary")]
+        self.assertEqual(primary["action"], "edit_field")
+
     def test_undo_refused_when_the_field_changed_after_the_fix(self):
         engine = self.engine()
         engine.ingest([make_order(weight_lb=18000.0)])
