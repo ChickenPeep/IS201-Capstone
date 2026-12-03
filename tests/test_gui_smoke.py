@@ -259,6 +259,17 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertTrue(orders.held_message.winfo_ismapped())
         self.assertEqual(self.desk.store.get_order(order_id).status, HELD)
 
+    def test_filter_chips_move_under_the_search_box_rather_than_run_off_the_edge(self):
+        orders = self.window.orders
+        self.window.show("orders")
+        for size, below in (("1280x800", False), ("1100x700", True), ("1280x800", False)):
+            self.root.geometry(size)
+            self._pump(0.3)
+            with self.subTest(size=size):
+                self.assertEqual(orders.chips_below, below)
+                chips, tools = orders.chips, orders.tools
+                self.assertLessEqual(chips.winfo_x() + chips.winfo_reqwidth(), tools.winfo_width(), "no chip is cut off")
+
     def _undo_buttons(self) -> list:
         found, waiting = [], [self.window.orders.detail.inner]
         while waiting:

@@ -88,7 +88,9 @@ def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets
     if note:  # the reason sits above the button, so every tile's name and price stay on the same lines
         label(body, note, kind="caption", tone="accent", bold=True, wrap=True).pack(side="bottom", fill="x",
                                                                                    pady=(8, 0))
-    label(body, card["label"], kind="caption", tone="muted", bold=True).pack(fill="x")
+    name = label(body, card["label"], kind="caption", tone="muted", bold=True, wrap=True)
+    name.configure(text=card["label"])  # a long carrier name (large text) wraps at any space, never inside a word
+    name.pack(fill="x")
     label(body, card["price"], kind="title").pack(fill="x", pady=(4, 0))
     if card["detail"]:  # wraps between its parts ("arrives Aug 3"), never inside one
         detail = parts.Flow(body, gap=SPACE // 2)

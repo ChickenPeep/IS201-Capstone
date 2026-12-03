@@ -43,9 +43,9 @@ class OrdersView(tk.Frame):
         self.count_label = label(head, "", tone="muted")
         self.count_label.pack(side="left", padx=(12, 0), pady=(6, 0))
 
-        tools = parts.frame(self)
+        tools = self.tools = parts.frame(self)
         tools.pack(fill="x", pady=(0, 16))
-        search_box = parts.frame(tools)
+        search_box = self.search_box = parts.frame(tools)
         search_box.pack(side="left")
         label(search_box, f"Search PO, school, ZIP or carrier  ({window.shortcut_text('F')})", kind="caption",
               tone="muted").pack(fill="x")
@@ -58,7 +58,9 @@ class OrdersView(tk.Frame):
         self.search.bind("<Return>", lambda _e: (self.list.move(0) if self.list.orders else None, "break")[1])
         self.search.bind("<Escape>", lambda _e: self.search_var.set(""))
         self.chips = chrome.Chips(tools, [name for name, _status in fmt.STATUS_FILTERS], self._pick_filter)
-        self.chips.pack(side="left", padx=(24, 0), anchor="s", pady=(0, 4))
+        self.chips_below: bool | None = None  # chips beside the search box, or under it when they don't fit
+        self._place_chips()
+        tools.bind("<Configure>", lambda _e: self._place_chips(), add="+")
 
         body = parts.frame(self)
         body.pack(fill="both", expand=True)
@@ -80,6 +82,21 @@ class OrdersView(tk.Frame):
         self.placeholder.pack(fill="x")
 
     # ---------------------------------------------------------------- searching and filtering
+
+    def _place_chips(self) -> None:
+        """Put the filter chips beside the search box, or under it when larger text would push them off the edge."""
+        room = self.tools.winfo_width()
+        below = room > 1 and self.search_box.winfo_reqwidth() + 24 + self.chips.winfo_reqwidth() > room
+        if below == self.chips_below:
+            return
+        self.chips_below = below
+        self.chips.pack_forget()
+        if below:
+            self.search_box.pack_configure(side="top", anchor="w")
+            self.chips.pack(side="top", anchor="w", pady=(12, 0))
+        else:
+            self.search_box.pack_configure(side="left", anchor="center")
+            self.chips.pack(side="left", padx=(24, 0), anchor="s", pady=(0, 4))
 
     def focus_search(self) -> None:
         """Put the cursor in the search box with its text selected."""
@@ -119,6 +136,7 @@ class OrdersView(tk.Frame):
         notes = {o.order_id: desk.carrier_name(o.carrier_id) for o in shown if o.carrier_id in by_name}
         if len(set(notes.values())) <= 1 and len(notes) == len(shown):
             notes = {}  # every row has the same carrier: the search box already says which
+        self._place_chips()  # the counts may have widened the chips
         self.list.set_orders(shown, desk.clock.today, self.selected, notes)  # one repaint; a hidden order is unselected
         self.selected = self.list.selected  # so the detail never shows an order the list no longer does
         self._render_detail()

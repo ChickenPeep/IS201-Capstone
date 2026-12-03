@@ -234,7 +234,8 @@ class QueueView(tk.Frame):
         """Put the choices right under the facts; when the facts don't fit, cut them between lines, never through one."""
         space = self.panel_card.body.winfo_height() - self.footer.winfo_reqheight() - PANEL_GAP
         needed = self.panel.inner.winfo_reqheight()
-        height = needed if needed <= space else parts.clean_cut(self.panel.inner, space)
+        # minimum=1: with very little room (large text, tall tiles) still end between lines, never through one
+        height = needed if needed <= space else parts.clean_cut(self.panel.inner, space, minimum=1)
         if int(self.panel.canvas.cget("height")) != max(1, height):
             self.panel.canvas.configure(height=max(1, height))
 
