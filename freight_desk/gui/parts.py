@@ -1,6 +1,8 @@
-"""Small building blocks the screens share: themed labels, a scrolling area, a wrapping row, nav items, chips, a banner.
+"""Small building blocks the screens share: themed labels and frames, readable tone colors, the key lockout,
+a scrolling area with wheel routing, a wrapping row, and the open/close height animation.
 
-Like widgets.py, everything here takes its colors and fonts from theme.py.
+Nav items, filter chips and the banner live in chrome.py. Like widgets.py, everything here takes its colors
+and fonts from theme.py.
 """
 from __future__ import annotations
 
@@ -9,7 +11,7 @@ import tkinter as tk
 from functools import lru_cache
 from tkinter import ttk
 
-from freight_desk.gui import theme, widgets
+from freight_desk.gui import drawing, theme, widgets
 
 SPACE = 8  # the spacing grid
 
@@ -46,7 +48,7 @@ def tone_color(tone: str, background: str) -> str:
 def label(parent: tk.Misc, text: str = "", kind: str = "body", tone: str = "text", ground: str | None = None,
           bold: bool = False, wrap: bool = False, **options) -> tk.Label:
     """Return a tk.Label in the theme's font and colors; wrap=True re-wraps the text to the label's width."""
-    ground = ground or widgets._background_of(parent)
+    ground = ground or widgets.background_of(parent)
     font = theme.font(kind)
     if bold:
         font = (font[0], font[1], "bold")
@@ -59,7 +61,7 @@ def label(parent: tk.Misc, text: str = "", kind: str = "body", tone: str = "text
 
 def frame(parent: tk.Misc, ground: str | None = None, **options) -> tk.Frame:
     """Return a plain tk.Frame painted the given color (the parent's color by default)."""
-    return tk.Frame(parent, background=ground or widgets._background_of(parent), borderwidth=0,
+    return tk.Frame(parent, background=ground or widgets.background_of(parent), borderwidth=0,
                     highlightthickness=0, **options)
 
 
@@ -115,7 +117,7 @@ class ScrollFrame(tk.Frame):
 
     def __init__(self, parent: tk.Misc, ground: str | None = None, takefocus: bool = False) -> None:
         """Build the area painted ground (the parent's color by default)."""
-        ground = ground or widgets._background_of(parent)
+        ground = ground or widgets.background_of(parent)
         super().__init__(parent, background=ground, borderwidth=0, highlightthickness=0)
         self.canvas = tk.Canvas(self, background=ground, highlightthickness=0, borderwidth=0,
                                 takefocus=1 if takefocus else 0, width=1, height=1)
@@ -209,7 +211,7 @@ class Flow(tk.Frame):
 
     def __init__(self, parent: tk.Misc, gap: int = SPACE, ground: str | None = None) -> None:
         """Build an empty row; add children with add()."""
-        super().__init__(parent, background=ground or widgets._background_of(parent), borderwidth=0,
+        super().__init__(parent, background=ground or widgets.background_of(parent), borderwidth=0,
                          highlightthickness=0, height=1)
         self.gap = gap
         self.items: list[tk.Widget] = []
@@ -240,7 +242,7 @@ class Flow(tk.Frame):
 def animate_height(wrapper: tk.Frame, start: int, end: int, done=None, ms: int = 180) -> None:
     """Grow or shrink a frame's height from start to end over ms (at once with reduced motion), then call done."""
     wrapper.pack_propagate(False)
-    if widgets.REDUCED_MOTION or ms <= 0:
+    if drawing.REDUCED_MOTION or ms <= 0:
         wrapper.configure(height=max(end, 1) if end > 0 else 1)
         if done:
             done()

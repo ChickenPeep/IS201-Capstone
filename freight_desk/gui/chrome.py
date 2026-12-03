@@ -1,4 +1,4 @@
-"""The window's chrome: sidebar entries with a count badge, filter chips, and the dismissible file-problem banner."""
+"""The window's chrome: sidebar entries with a count badge, filter chips, and the dismissible problem banner."""
 from __future__ import annotations
 
 import tkinter as tk
@@ -15,9 +15,9 @@ class NavItem(tk.Canvas):
 
     def __init__(self, parent: tk.Misc, text: str, command, hint: str = "") -> None:
         """Build the entry; command runs on click. hint is the keyboard shortcut shown faintly on the right."""
-        self.ground = widgets._background_of(parent)
+        self.ground = widgets.background_of(parent)
         super().__init__(parent, background=self.ground, highlightthickness=0, borderwidth=0,
-                         height=self.HEIGHT, width=200, cursor=widgets._hand_cursor(parent))
+                         height=self.HEIGHT, width=200, cursor=widgets.hand_cursor(parent))
         self.text, self.command, self.hint = text, command, hint
         self.count: int | None = None
         self.selected = self._hover = False
@@ -82,14 +82,14 @@ class Chips(tk.Canvas):
 
     def __init__(self, parent: tk.Misc, labels: list[str], command) -> None:
         """Build the chips; command(index) runs when one is picked."""
-        self.ground = widgets._background_of(parent)
+        self.ground = widgets.background_of(parent)
         super().__init__(parent, background=self.ground, highlightthickness=0, borderwidth=0, height=self.HEIGHT)
         self.labels, self.command = labels, command
         self.counts: list[int | None] = [None] * len(labels)
         self.selected = 0
         self._hover: int | None = None
         self._boxes: list[tuple[int, int]] = []
-        self.configure(cursor=widgets._hand_cursor(parent))
+        self.configure(cursor=widgets.hand_cursor(parent))
         self.bind("<Motion>", self._on_motion)
         self.bind("<Leave>", lambda _e: self._set_hover(None))
         self.bind("<ButtonRelease-1>", self._on_click)
@@ -145,7 +145,7 @@ class Chips(tk.Canvas):
                 fill, outline, color = c["hover"], c["input_border"], c["text"]
             else:
                 fill, outline, color = c["surface"], c["border"], readable(c["muted_text"], c["surface"])
-            box = widgets._stroke_box(x, 0, x + width, self.HEIGHT, 1)
+            box = widgets.stroke_box(x, 0, x + width, self.HEIGHT, 1)
             self.create_polygon(widgets.rounded_rect_points(*box, self.HEIGHT / 2 - 0.5), fill=fill, outline=outline)
             self.create_text(x + width / 2, self.HEIGHT / 2, text=words, fill=color, font=bold if chosen else font)
             self._boxes.append((x, x + width))
@@ -154,18 +154,19 @@ class Chips(tk.Canvas):
 
 
 class Banner(tk.Frame):
-    """An inline, dismissible message strip for file problems (never a popup)."""
+    """An inline, dismissible message strip for problems with files, the feed or saving (never a popup)."""
 
     def __init__(self, parent: tk.Misc) -> None:
         """Build the banner hidden; show() reveals it."""
-        super().__init__(parent, background=widgets._background_of(parent), borderwidth=0, highlightthickness=0)
+        super().__init__(parent, background=widgets.background_of(parent), borderwidth=0, highlightthickness=0)
+        self.heading = ""
         self.lines: list[str] = []
 
     def show(self, title: str, lines: list[str]) -> None:
         """Show a title and up to four detail lines (more are counted, not listed), replacing what was there."""
         for child in self.winfo_children():
             child.destroy()
-        self.lines = list(lines)
+        self.heading, self.lines = title, list(lines)
         c = colors()
         soft, strong = widgets.pill_colors("needs_you", c["bg"])
         strip = tk.Frame(self, background=soft, borderwidth=0, highlightthickness=1,
@@ -184,7 +185,7 @@ class Banner(tk.Frame):
         """Remove the banner's contents (it then takes no space)."""
         for child in self.winfo_children():
             child.destroy()
-        self.lines = []
+        self.heading, self.lines = "", []
         self.configure(height=1)
 
     @property

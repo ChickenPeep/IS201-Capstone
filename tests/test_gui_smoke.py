@@ -11,8 +11,10 @@ import tkinter as tk
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
-from freight_desk.gui import dialogs, parts, theme, widgets
+from freight_desk.gui import decision, dialogs, drawing, parts, theme, widgets
+from freight_desk.gui import format as fmt
 from freight_desk.gui.desk import Desk
 from freight_desk.models import HELD, NEEDS_YOU
 from freight_desk.settings import load_settings
@@ -37,7 +39,7 @@ class SourceTests(unittest.TestCase):
     def test_gui_modules_stay_readable(self):
         for path in sorted((REPO / "freight_desk" / "gui").glob("*.py")):
             with self.subTest(file=path.name):
-                self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 620)
+                self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 400)
 
 
 class KeyGateTests(unittest.TestCase):
@@ -73,14 +75,14 @@ class WindowSmokeTests(unittest.TestCase):
                                        default_day="clean_day", tick_minutes=30)
         self.desk = Desk(temp_paths(self.folder), settings)
         theme.apply(self.root, settings.theme)
-        self.saved_motion = widgets.REDUCED_MOTION
-        widgets.REDUCED_MOTION = True
+        self.saved_motion = drawing.REDUCED_MOTION
+        drawing.REDUCED_MOTION = True
         from freight_desk.gui.main_window import MainWindow
         self.window = MainWindow(self.root, self.desk)
         self.root.update()
 
     def tearDown(self):
-        widgets.REDUCED_MOTION = self.saved_motion
+        drawing.REDUCED_MOTION = self.saved_motion
         if not self.window.closed:
             self.window.close()
         theme._reset()
@@ -91,16 +93,16 @@ class WindowSmokeTests(unittest.TestCase):
         while time.monotonic() < end:
             self.root.update()
 
-    def _queue_one(self) -> str:
-        order = make_order(po_number="9900077", ship_date=date(2026, 7, 30), due_date=date(2026, 7, 28),
+    def _queue_one(self, po: str = "9900077") -> str:
+        order = make_order(po_number=po, ship_date=date(2026, 7, 30), due_date=date(2026, 7, 28),
                            customer_id="C053", school_name="Willowquist Middle School", street="8710 LAKESHORE RD",
                            city="MARSHFIELD", zip="54449", sku="SCI-400", pallets=5, weight_lb=2882.0)
         self.desk.engine.ingest([order])
         self.desk.engine.tick()
-        self.assertEqual(self.desk.store.get_order("9900077").status, NEEDS_YOU)
+        self.assertEqual(self.desk.store.get_order(po).status, NEEDS_YOU)
         self.window.refresh()
         self._pump()
-        return "9900077"
+        return po
 
     def test_demo_ticks_count_up_and_every_view_shows(self):
         for _ in range(3):
@@ -156,6 +158,146 @@ class WindowSmokeTests(unittest.TestCase):
         self._pump()
         self.assertFalse(any(isinstance(w, dialogs.EditField) for w in self.root.winfo_children()))
         self.assertEqual(self.desk.store.get_order(order_id).status, NEEDS_YOU)
+
+    def test_a_real_held_key_after_hold_is_swallowed_until_the_lockout_passes(self):
+        first, second = self._queue_one("9900077"), self._queue_one("9900078")
+        queue = self.window.queue
+        now = [100.0]
+        queue.gate.clock = lambda: now[0]
+        self.assertEqual(queue.selected, first)
+        queue.buttons[[o["label"] for o in queue.options].index("Hold")].invoke()  # Hold, through the button
+        self._pump(0.1)
+        self.assertEqual(self.desk.store.get_order(first).status, HELD)
+        self.assertEqual(queue.selected, second)
+        self.assertEqual(queue.options[1]["label"], "Hold")  # so key 2 means Hold for the second order too
+        queue.list.canvas.event_generate("<Key-2>")  # the same key, pressed straight away
+        self._pump(0.05)
+        self.assertEqual(self.desk.store.get_order(second).status, NEEDS_YOU)
+        now[0] += 0.8  # the lockout has passed
+        queue.list.canvas.event_generate("<Key-2>")
+        self._pump(0.1)
+        self.assertEqual(self.desk.store.get_order(second).status, HELD)
+
+    def test_an_unexpected_queue_failure_shows_one_plain_line_and_is_logged(self):
+        order_id = self._queue_one()
+        queue = self.window.queue
+        hold = [o["label"] for o in queue.options].index("Hold")
+        with mock.patch.object(self.desk, "act", side_effect=KeyError(order_id)), \
+                self.assertLogs("freight_desk", level="ERROR") as logs:
+            queue.run_option(hold)
+        self.assertEqual(queue.message.cget("text"), fmt.FALLBACK_PROBLEM)
+        self.assertNotIn(order_id, queue.message.cget("text"))
+        self.assertIn(order_id, "\n".join(logs.output))
+        with mock.patch.object(self.desk, "act", side_effect=ValueError("That carrier said no")):
+            queue.run_option(hold)
+        self.assertEqual(queue.message.cget("text"), "That carrier said no")
+
+    def test_an_unexpected_undo_failure_shows_one_plain_line(self):
+        self.window.orders.message = parts.label(self.window.orders.detail.inner, "")
+        with mock.patch.object(self.desk, "undo", side_effect=RuntimeError("database is locked")), \
+                self.assertLogs("freight_desk", level="ERROR"):
+            self.window.orders._undo("9900077", 1)
+        self.assertEqual(self.window.orders.message.cget("text"), fmt.FALLBACK_PROBLEM)
+
+    def test_an_unexpected_edit_failure_shows_one_plain_line_and_keeps_the_dialog(self):
+        order_id = self._queue_one()
+        dialog = dialogs.EditField(self.root, fmt.po_label(order_id), self.desk.store.get_order(order_id), "due_date",
+                                   on_save=mock.Mock(side_effect=RuntimeError("disk I/O error")))
+        with self.assertLogs("freight_desk", level="ERROR"):
+            dialog.save()
+        self.assertEqual(dialog.message.cget("text"), fmt.FALLBACK_PROBLEM)
+        self.assertTrue(dialog.winfo_exists())
+        dialog.close()
+
+    def test_a_failing_feed_step_stops_the_feed_with_a_plain_banner(self):
+        self.window.running = True
+        with mock.patch.object(self.desk, "demo_tick", side_effect=RuntimeError("database is locked")), \
+                self.assertLogs("freight_desk", level="ERROR"):
+            self.window.demo_tick()
+        self.assertFalse(self.window.running)
+        self.assertIsNone(self.window._feed_job)
+        self.assertTrue(self.window.banner.visible)
+        self.assertNotIn("locked", " ".join([self.window.banner.heading] + self.window.banner.lines))
+        self.assertEqual(self.window.feed_button._text, "▶  Demo feed")
+
+    def test_a_failed_inbox_move_shows_the_banner_and_the_watcher_keeps_going(self):
+        self.desk.paths.inbox.mkdir(parents=True, exist_ok=True)
+        self.desk.paths.processed.write_text("not a folder", encoding="utf-8")
+        (self.desk.paths.inbox / "morning.csv").write_text("po_number\n1\n", encoding="utf-8")
+        self.window.check_inbox()
+        self.assertTrue(self.window.banner.visible)
+        self.assertIn("morning.csv", self.window.banner.lines[0])
+        self.assertIsNotNone(self.window._inbox_job)
+        with mock.patch.object(self.desk, "poll_inbox", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.window.check_inbox()
+        self.assertIsNotNone(self.window._inbox_job)  # still watching
+
+    def test_a_failed_report_save_goes_to_the_banner(self):
+        self.desk.paths.reports.parent.mkdir(parents=True, exist_ok=True)
+        self.desk.paths.reports.write_text("not a folder", encoding="utf-8")
+        with self.assertLogs("freight_desk", level="ERROR"):
+            self.window.save_report()
+        self.assertTrue(self.window.banner.visible)
+        self.assertEqual(self.window.report.saved_label.cget("text"), "")
+
+    def test_a_failed_new_day_keeps_today_and_says_so_in_the_banner(self):
+        self.desk.paths.archive.parent.mkdir(parents=True, exist_ok=True)
+        self.desk.paths.archive.write_text("not a folder", encoding="utf-8")
+        self.window.start_day("summer_rush_day")
+        self.assertTrue(self.window.banner.visible)
+        self.assertIn("still open", " ".join(self.window.banner.lines))
+        self.assertEqual(self.desk.day.name, "clean_day")
+
+    def test_a_new_day_resets_every_screen(self):
+        order_id = self._queue_one()
+        self.window.show("orders", select=order_id)
+        self.window.save_report()
+        self.assertTrue(self.window.report.saved_label.cget("text"))
+        self.window.start_day("summer_rush_day")
+        self._pump()
+        self.assertEqual(self.window.queue.cards, {})
+        self.assertIsNone(self.window.queue.selected)
+        self.assertIsNone(self.window.orders.selected)
+        self.assertEqual(self.window.orders.search_var.get(), "")
+        self.assertEqual(self.window.report.saved_label.cget("text"), "")
+
+    def test_the_decision_panel_hands_back_its_button_row(self):
+        self._queue_one()
+        self.assertIsInstance(self.window.queue.flow, parts.Flow)
+        self.assertIn(self.window.queue.buttons[0], self.window.queue.flow.items)
+        self.assertTrue(callable(decision.render))
+
+    def test_all_orders_search_finds_a_carrier_by_name(self):
+        for _ in range(12):
+            self.window.demo_tick()
+        booked = [o.order_id for o in self.desk.store.orders() if o.carrier_id == "FOXV"]
+        if not booked:
+            self.skipTest("clean_day booked nothing with Fox Valley by now")
+        self.window.show("orders")
+        self.window.orders.search_var.set("Fox Valley")
+        self.window.orders._search_now()
+        shown = [o.order_id for o in self.window.orders.list.orders]
+        self.assertEqual(sorted(shown), sorted(booked))
+
+    def test_the_order_list_redraws_once_per_refresh_and_hover_repaints_two_rows(self):
+        for _ in range(6):
+            self.window.demo_tick()
+        self.window.show("orders")
+        self._pump()
+        order_list = self.window.orders.list
+        self.assertGreater(len(order_list.orders), 3)
+        with mock.patch.object(order_list, "redraw", wraps=order_list.redraw) as redraw:
+            self.window.orders.refresh()
+        self.assertEqual(redraw.call_count, 1)
+        order_list._set_hover(1)
+        with mock.patch.object(order_list, "redraw") as redraw, \
+                mock.patch.object(order_list, "_paint_row", wraps=order_list._paint_row) as paint:
+            order_list._set_hover(2)
+        redraw.assert_not_called()
+        self.assertEqual(sorted(call.args[0] for call in paint.call_args_list), [1, 2])
+        first_shape = lambda row: order_list.type(order_list.find_withtag(f"row{row}")[0])  # noqa: E731
+        self.assertEqual([first_shape(row) for row in (1, 2, 3)], ["line", "polygon", "line"])
 
     def test_closing_leaves_no_stray_callbacks(self):
         self.window.toggle_feed()

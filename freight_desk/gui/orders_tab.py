@@ -1,6 +1,7 @@
 """The All-orders screen: search and filter every order, then see its facts, automatic fixes (with Undo) and timeline."""
 from __future__ import annotations
 
+import logging
 import tkinter as tk
 from collections import Counter
 from tkinter import ttk
@@ -10,6 +11,8 @@ from freight_desk.gui import chrome, parts, theme, widgets
 from freight_desk.gui.order_list import OrderList
 from freight_desk.gui.parts import SPACE, label
 from freight_desk.models import NEEDS_YOU
+
+log = logging.getLogger(__name__)
 
 
 class OrdersView(tk.Frame):
@@ -26,6 +29,7 @@ class OrdersView(tk.Frame):
         self.selected: str | None = None
         self._detail_sig = None
         self._search_job = None
+        self.message: tk.Label | None = None
 
         head = parts.frame(self)
         head.pack(fill="x", pady=(0, 16))
@@ -92,19 +96,14 @@ class OrdersView(tk.Frame):
     def refresh(self) -> None:
         """Redraw the list from the store and the detail when the selected order has changed."""
         desk = self.window.desk
-        matching = desk.store.orders(search=self.search_var.get().strip() or None)
+        matching = desk.search_orders(self.search_var.get())
         by_status = Counter(o.status for o in matching)
         self.chips.set_counts([len(matching) if status is None else by_status.get(status, 0)
                                for _name, status in fmt.STATUS_FILTERS])
         shown = [o for o in matching if self.status_filter is None or o.status == self.status_filter]
         shown.sort(key=lambda o: (o.due_date is None, o.due_date, o.order_id))
         self.count_label.configure(text=f"{len(shown):,} shown · soonest due first" if shown else "")
-        self.list.set_orders(shown, desk.clock.today)
-        if self.selected and self.list.index_of(self.selected) is None:
-            self.list.select(None, notify=False)
-        else:
-            self.list.selected = self.selected
-            self.list.redraw()
+        self.list.set_orders(shown, desk.clock.today, self.selected)  # one repaint; an order filtered out is unselected
         self._render_detail()
 
     def show_order(self, order_id: str) -> None:
@@ -115,6 +114,18 @@ class OrdersView(tk.Frame):
         self.selected = order_id
         self.refresh()
         self.list.select(order_id, notify=False)
+
+    def reset(self) -> None:
+        """Clear the search, the filter and the selection, for a new day."""
+        self.search_var.set("")
+        if self._search_job is not None:  # no search left pending: refresh() runs when the screen shows
+            self.after_cancel(self._search_job)
+            self._search_job = None
+        self.status_filter = None
+        self.chips.select(0)
+        self.selected = self.list.selected = None
+        self._detail_sig = None
+        self.list.yview_moveto(0)
 
     def _on_select(self, order_id: str | None) -> None:
         """Show the picked order's detail."""
@@ -229,7 +240,7 @@ class OrdersView(tk.Frame):
             dot = tk.Canvas(row, width=24, height=24, background=ground, highlightthickness=0, borderwidth=0)
             soft = theme.tint(parts.tone_color(tone, ground), 0.85, toward=ground)
             dot.create_oval(0, 0, 23, 23, fill=soft, outline="")
-            dot.create_text(12, 12, text=glyph, fill=parts.tone_color(tone, soft), font=widgets._bold("caption"))
+            dot.create_text(12, 12, text=glyph, fill=parts.tone_color(tone, soft), font=widgets.bold("caption"))
             dot.pack(side="left", anchor="n", padx=(0, 12))
             label(row, fmt.plain_message(event["message"]), wrap=True).pack(side="left", fill="x", expand=True,
                                                                              pady=(2, 0))
@@ -238,9 +249,18 @@ class OrdersView(tk.Frame):
         """Undo an automatic fix; the order goes to Needs you showing both values."""
         try:
             self.window.desk.undo(order_id, fix_id)
-        except (ValueError, KeyError) as error:
-            self.message.configure(text=str(error.args[0] if error.args else error))
+        except ValueError as error:
+            self._problem(str(error.args[0]) if error.args else fmt.FALLBACK_PROBLEM)
+            return
+        except Exception:  # noqa: BLE001 - anything unplanned: one plain line here, the details in the log
+            log.exception("Undoing fix %s on %s failed", fix_id, order_id)
+            self._problem(fmt.FALLBACK_PROBLEM)
             return
         self.window.toast.show(f"Fix undone. {fmt.po_label(order_id)} is in Needs you with both values.", "info")
         self._detail_sig = None
         self.window.refresh()
+
+    def _problem(self, text: str) -> None:
+        """Show why an Undo didn't happen, under the order's timeline."""
+        if self.message is not None and self.message.winfo_exists():
+            self.message.configure(text=text)

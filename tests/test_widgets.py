@@ -6,7 +6,7 @@ import tkinter as tk
 import unittest
 from pathlib import Path
 
-from freight_desk.gui import theme, widgets
+from freight_desk.gui import drawing, theme, widgets
 
 WIDGETS_SOURCE = Path(widgets.__file__)
 
@@ -69,10 +69,10 @@ class WidgetTests(unittest.TestCase):
             pass
         self.root.geometry("600x400")
         theme.apply(self.root, "dispatch")
-        self.saved_motion = widgets.REDUCED_MOTION
+        self.saved_motion = drawing.REDUCED_MOTION
 
     def tearDown(self):
-        widgets.REDUCED_MOTION = self.saved_motion
+        drawing.REDUCED_MOTION = self.saved_motion
         self.root.destroy()
         theme._reset()
 
@@ -334,7 +334,7 @@ class WidgetTests(unittest.TestCase):
         self.assertEqual(toast.text, "Second")
 
     def test_reduced_motion_shows_at_once(self):
-        widgets.REDUCED_MOTION = True
+        drawing.REDUCED_MOTION = True
         toast = widgets.Toast(self.root)
         toast.show("Saved", kind="ok")
         self.assertEqual(toast.window.state(), "normal")

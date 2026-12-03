@@ -1,6 +1,7 @@
 """The "Needs you" screen: the queue of order cards (soonest due first) and the decision panel for the selected one."""
 from __future__ import annotations
 
+import logging
 import tkinter as tk
 
 from freight_desk.gui import decision, dialogs, parts, widgets
@@ -9,6 +10,8 @@ from freight_desk.gui.parts import SPACE, label
 from freight_desk.models import NEEDS_YOU
 
 CARD_GAP = 12  # space between queue cards
+
+log = logging.getLogger(__name__)
 
 
 class QueueView(tk.Frame):
@@ -28,6 +31,7 @@ class QueueView(tk.Frame):
         self.options: list[dict] = []
         self.buttons: list[widgets.Button] = []
         self.message: tk.Label | None = None
+        self.flow: parts.Flow | None = None
         self._panel_sig = None
         self._prefer_index = 0
         self._built = False
@@ -64,7 +68,7 @@ class QueueView(tk.Frame):
         soft, strong = widgets.pill_colors("booked", c["bg"])
         mark = tk.Canvas(holder, width=72, height=72, background=c["bg"], highlightthickness=0, borderwidth=0)
         mark.create_oval(0, 0, 71, 71, fill=soft, outline="")
-        mark.create_text(36, 37, text="✓", fill=strong, font=widgets._bold("title"))
+        mark.create_text(36, 37, text="✓", fill=strong, font=widgets.bold("title"))
         mark.pack()
         self.empty_title = label(holder, "", kind="title")
         self.empty_title.configure(anchor="center", justify="center")
@@ -113,7 +117,7 @@ class QueueView(tk.Frame):
         widgets.Pill(pill_row, fmt.reason_short(order.reason_code), "needs_you").pack(side="left")
         order_id = order.order_id
         parts.bind_tree(card, "<Button-1>", lambda _e: self.select(order_id, focus_list=True))
-        card.configure(cursor=widgets._hand_cursor(card))
+        card.configure(cursor=widgets.hand_cursor(card))
 
     def _new_card(self, order, before: tk.Misc | None, animate: bool) -> dict:
         """Create a card for a newly queued order, sliding it open unless this is the first fill."""
@@ -173,6 +177,14 @@ class QueueView(tk.Frame):
         else:
             self._render_panel(by_id[self.selected])
 
+    def reset(self) -> None:
+        """Forget every card and the selection, for a new day (refresh() then builds the new day's queue)."""
+        for entry in self.cards.values():
+            entry["wrapper"].destroy()
+        self.cards, self.order_ids = {}, []
+        self.selected, self._prefer_index, self._built = None, 0, False
+        self._clear_panel()
+
     # ---------------------------------------------------------------- selection and the panel
 
     def select(self, order_id: str, focus_list: bool = False) -> None:
@@ -208,7 +220,7 @@ class QueueView(tk.Frame):
         for holder in (self.panel.inner, self.footer):
             for child in holder.winfo_children():
                 child.destroy()
-        self.options, self.buttons, self.message, self._panel_sig = [], [], None, None
+        self.options, self.buttons, self.message, self.flow, self._panel_sig = [], [], None, None, None
 
     def _render_panel(self, order) -> None:
         """Draw the decision panel for an order, unless it already shows exactly this."""
@@ -221,7 +233,8 @@ class QueueView(tk.Frame):
         content.pack(fill="both", expand=True)
         drawn = decision.render(content, self.footer, self.window.desk, order, options,
                                 self.window.desk.clock.today, self.run_option)
-        self.options, self.buttons, self.message = options, drawn["buttons"], drawn["message"]
+        self.options, self.buttons = options, drawn["buttons"]
+        self.message, self.flow = drawn["message"], drawn["flow"]
         self._panel_sig = sig
         self.panel.to_top()
 
@@ -264,8 +277,12 @@ class QueueView(tk.Frame):
         """Run a simple option; a refusal shows its plain message under the buttons."""
         try:
             after = self.window.desk.act(order_id, option)
-        except (ValueError, KeyError) as error:
-            self.show_problem(error)
+        except ValueError as error:
+            self.show_problem(str(error.args[0]) if error.args else fmt.FALLBACK_PROBLEM)
+            return
+        except Exception:  # noqa: BLE001 - anything unplanned: one plain line here, the details in the log
+            log.exception("Queue option %r failed on %s", option.get("label"), order_id)
+            self.show_problem(fmt.FALLBACK_PROBLEM)
             return
         self._after_action(after)
 
@@ -274,13 +291,12 @@ class QueueView(tk.Frame):
         after = self.window.desk.edit(order_id, field, raw)
         self.after_idle(lambda: self._after_action(after))
 
-    def show_problem(self, error: Exception) -> None:
-        """Show why an action was refused, in plain words, under the buttons."""
-        text = error.args[0] if error.args else "That didn't work. Try another choice."
+    def show_problem(self, text: str) -> None:
+        """Show why an action didn't happen, in plain words, just above the buttons."""
         if self.message is not None and self.message.winfo_exists():
-            self.message.configure(text=str(text))
+            self.message.configure(text=text)
             if not self.message.winfo_ismapped():
-                self.message.pack(fill="x", pady=(12, 0), before=self.message.flow)
+                self.message.pack(fill="x", pady=(12, 0), before=self.flow)
 
     def _after_action(self, after) -> None:
         """Confirm the decision with a toast, close the card if the order left the queue, and select the next one."""

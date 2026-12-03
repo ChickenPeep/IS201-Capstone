@@ -10,15 +10,16 @@ from freight_desk.gui import format as fmt
 from freight_desk.gui import parts, theme, widgets
 
 
-def draw_pill(canvas: tk.Canvas, right: float, middle: float, text: str, kind: str, ground: str) -> float:
-    """Draw a status pill ending at x=right, centered on middle; return its width."""
-    font = widgets._bold("caption")
+def draw_pill(canvas: tk.Canvas, right: float, middle: float, text: str, kind: str, ground: str,
+              tag: str = "") -> float:
+    """Draw a status pill ending at x=right, centered on middle (tagged tag); return its width."""
+    font = widgets.bold("caption")
     width = int(canvas.tk.call("font", "measure", font, text)) + 2 * widgets.Pill.PAD_X
     height = 24
     fill, color = widgets.pill_colors(kind, ground)
     canvas.create_polygon(widgets.rounded_rect_points(right - width, middle - height / 2, right, middle + height / 2,
-                                                      height / 2), fill=fill)
-    canvas.create_text(right - width / 2, middle, text=text, fill=color, font=font)
+                                                      height / 2), fill=fill, tags=tag)
+    canvas.create_text(right - width / 2, middle, text=text, fill=color, font=font, tags=tag)
     return width
 
 
@@ -53,9 +54,10 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.bind("<Leave>", lambda _e: self._set_hover(None))
         self.bind("<Button-1>", self._on_click)
 
-    def set_orders(self, orders: list, today) -> None:
-        """Show these orders (keeping the selection when it is still in the list)."""
+    def set_orders(self, orders: list, today, selected: str | None = None) -> None:
+        """Show these orders with selected highlighted (cleared when it isn't among them), in one repaint."""
         self.orders, self.today = list(orders), today
+        self.selected = selected if self.index_of(selected) is not None else None
         self.redraw()
 
     def index_of(self, order_id: str | None) -> int | None:
@@ -105,10 +107,13 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self._set_hover(self._row_at(event.y))
 
     def _set_hover(self, index: int | None) -> None:
-        """Record which row is hovered and repaint when it changes."""
-        if index != self._hover:
-            self._hover = index
-            self.redraw()
+        """Record which row is hovered and repaint just the row it left and the row it entered."""
+        if index == self._hover:
+            return
+        before, self._hover = self._hover, index
+        for row in (before, index):
+            if row is not None and row < len(self.orders):
+                self._paint_row(row)
 
     def _on_click(self, event) -> None:
         """Select the clicked row and take the keyboard."""
@@ -123,28 +128,35 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.delete("all")
         width = max(self.winfo_width(), 1)
         self.configure(scrollregion=(0, 0, width, max(len(self.orders) * self.ROW, 1)), yscrollincrement=self.ROW // 2)
+        for index in range(len(self.orders)):
+            self._paint_row(index)
+        if not self.orders:
+            self.create_text(width / 2, 48, text="No orders match", font=theme.font("body"),
+                             fill=parts.readable(c["muted_text"], c["surface"]))
+
+    def _paint_row(self, index: int) -> None:
+        """Draw one row (tagged row<index>, replacing what was drawn for it): highlight or divider, PO, pill, school."""
+        c = parts.colors()
+        tag = f"row{index}"
+        self.delete(tag)
+        order = self.orders[index]
+        width = max(self.winfo_width(), 1)
         body, caption = theme.font("body"), theme.font("caption")
         bold = (body[0], body[1], "bold")
-        selected_fill = theme.tint(c["accent"], 0.88, toward=c["surface"])
-        for index, order in enumerate(self.orders):
-            top = index * self.ROW
-            chosen = order.order_id == self.selected
-            ground = c["surface"]
-            if chosen or index == self._hover:
-                ground = selected_fill if chosen else c["hover"]
-                self.create_polygon(widgets.rounded_rect_points(4, top + 2, width - 4, top + self.ROW - 2, 8),
-                                    fill=ground)
-            elif index:
-                self.create_line(self.PAD, top, width - self.PAD, top, fill=c["border"])
-            text, kind = fmt.status_pill(order.status)
-            pill = draw_pill(self, width - self.PAD, top + 22, text, kind, ground)
-            po = elide(self, bold, fmt.po_label(order.order_id), width - 2 * self.PAD - pill - 8)
-            self.create_text(self.PAD, top + 22, text=po, anchor="w", font=bold, fill=c["text"])
-            due = fmt.due_short(order.due_date, self.today) if self.today else ""
-            line = elide(self, caption, f"{order.school_name or 'School name missing'}{fmt.DOT}{due}",
-                         width - 2 * self.PAD)
-            self.create_text(self.PAD, top + 44, text=line, anchor="w", font=caption,
-                             fill=parts.readable(c["muted_text"], ground))
-        if not self.orders:
-            self.create_text(width / 2, 48, text="No orders match", font=body,
-                             fill=parts.readable(c["muted_text"], c["surface"]))
+        top = index * self.ROW
+        chosen = order.order_id == self.selected
+        ground = c["surface"]
+        if chosen or index == self._hover:
+            ground = theme.tint(c["accent"], 0.88, toward=c["surface"]) if chosen else c["hover"]
+            self.create_polygon(widgets.rounded_rect_points(4, top + 2, width - 4, top + self.ROW - 2, 8),
+                                fill=ground, tags=tag)
+        elif index:
+            self.create_line(self.PAD, top, width - self.PAD, top, fill=c["border"], tags=tag)
+        text, kind = fmt.status_pill(order.status)
+        pill = draw_pill(self, width - self.PAD, top + 22, text, kind, ground, tag)
+        po = elide(self, bold, fmt.po_label(order.order_id), width - 2 * self.PAD - pill - 8)
+        self.create_text(self.PAD, top + 22, text=po, anchor="w", font=bold, fill=c["text"], tags=tag)
+        due = fmt.due_short(order.due_date, self.today) if self.today else ""
+        line = elide(self, caption, f"{order.school_name or 'School name missing'}{fmt.DOT}{due}", width - 2 * self.PAD)
+        self.create_text(self.PAD, top + 44, text=line, anchor="w", font=caption,
+                         fill=parts.readable(c["muted_text"], ground), tags=tag)

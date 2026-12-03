@@ -60,6 +60,11 @@ def _free_path(folder: Path, stem: str, suffix: str) -> Path:
     return candidate
 
 
+def _reason(error: OSError) -> str:
+    """Return an OS error's plain reason, e.g. "Permission denied", without the file paths it carries."""
+    return (error.strerror or type(error).__name__).rstrip(".").lower()
+
+
 class Desk:
     """One working day: the store, engine, simulated clock and demo feed, plus the coordinator's actions."""
 
@@ -70,6 +75,7 @@ class Desk:
         self.ref = ref or load_reference(paths.reference)
         self.store = Store(paths.db)
         self.day_errors: list[str] = []
+        self._unmovable: set[str] = set()  # inbox files whose failed move was already reported
         fresh = not self.store.orders()
         name = self.store.get_meta("day_name") or self.settings.default_day
         if not (paths.samples / name / DAY_FILE).is_file():
@@ -122,12 +128,21 @@ class Desk:
         return counts
 
     def start_new_day(self, name: str) -> list[str]:
-        """Archive today's database to the archive folder, then start the named sample day fresh; return its file errors."""
+        """Archive today's database, then start the named sample day fresh; return its file errors.
+
+        When the archive move fails, today stays open as it was and a ValueError says so in plain words.
+        """
         self.store.close()
         if self.paths.db.exists():
-            self.paths.archive.mkdir(parents=True, exist_ok=True)
             stamp = self.clock.now().strftime("%Y-%m-%dT%H%M")  # the simulated time: the tool never reads the real date
-            shutil.move(str(self.paths.db), str(_free_path(self.paths.archive, f"freight_desk-{stamp}", ".db")))
+            try:
+                self.paths.archive.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(self.paths.db), str(_free_path(self.paths.archive, f"freight_desk-{stamp}", ".db")))
+            except OSError as error:
+                self.store = Store(self.paths.db)
+                self._open_day(self.day.name, fresh=False)
+                raise ValueError(f"Today couldn't be moved to the archive folder ({_reason(error)}), so the new day "
+                                 "didn't start. Today is still open.") from error
         self.store = Store(self.paths.db)
         self._open_day(name, fresh=True)
         return list(self.day_errors)
@@ -143,16 +158,32 @@ class Desk:
         return len(result.orders), list(result.errors)
 
     def poll_inbox(self) -> list[dict]:
-        """Bring in every CSV waiting in the inbox and move each to processed/; return {"file", "count", "errors"} per file."""
+        """Move each inbox CSV to processed/, then bring it in from there; return {"file", "count", "errors"} per file.
+
+        Moving first means a file is never read twice. A file that can't be moved stays in the inbox unread and is
+        reported once (not on every look); a file that can't be read reports why in its errors.
+        """
         if not self.paths.inbox.is_dir():
             return []
         results = []
         for path in sorted(self.paths.inbox.glob("*.csv")):
             if path.name.startswith(".") or not path.is_file():
                 continue
-            count, errors = self._bring_in(path)
-            self.paths.processed.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(path), str(_free_path(self.paths.processed, path.stem, path.suffix)))
+            try:
+                self.paths.processed.mkdir(parents=True, exist_ok=True)
+                moved = Path(shutil.move(str(path), str(_free_path(self.paths.processed, path.stem, path.suffix))))
+            except OSError as error:
+                if path.name not in self._unmovable:
+                    self._unmovable.add(path.name)
+                    results.append({"file": path.name, "count": 0, "errors": [
+                        f"{path.name} couldn't be moved to inbox/processed ({_reason(error)}), so it wasn't read. "
+                        "It will be read once it can be moved."]})
+                continue
+            self._unmovable.discard(path.name)
+            try:
+                count, errors = self._bring_in(moved)
+            except OSError as error:
+                count, errors = 0, [f"{path.name} couldn't be read ({_reason(error)}). It is in inbox/processed."]
             results.append({"file": path.name, "count": count, "errors": errors})
         return results
 
@@ -161,6 +192,18 @@ class Desk:
         return self._bring_in(Path(path))
 
     # ---------------------------------------------------------------- reading
+
+    def search_orders(self, term: str | None) -> list[Order]:
+        """Return every order matching a search on PO, school, ZIP, carrier code or carrier name, in order-id order."""
+        term = (term or "").strip()
+        if not term:
+            return self.store.orders()
+        wanted = term.lower()
+        carriers = {c.carrier_id for c in self.ref.carriers if wanted in c.name.lower()}
+        found = {o.order_id: o for o in self.store.orders(search=term)}
+        if carriers:
+            found.update((o.order_id, o) for o in self.store.orders() if o.carrier_id in carriers)
+        return sorted(found.values(), key=lambda o: o.order_id)
 
     def counts(self) -> dict:
         """Count the day for the status line: orders (dropped copies aside), handled on their own, needing you."""

@@ -1,6 +1,7 @@
 """The Freight Desk window: sidebar, top bar, status line, the three screens, and the timers that keep orders moving."""
 from __future__ import annotations
 
+import logging
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog
@@ -18,6 +19,8 @@ SIDEBAR_WIDTH = 232
 MAX_CONTENT = 1240      # the content column never grows wider than this, so lines stay readable
 GUTTER = 32
 VIEWS = (("queue", "Needs you"), ("orders", "All orders"), ("report", "Report"))
+
+log = logging.getLogger(__name__)
 
 
 class MainWindow:
@@ -80,7 +83,7 @@ class MainWindow:
         brand.pack(fill="x", padx=16, pady=(24, 24))
         mark = tk.Canvas(brand, width=32, height=32, background=c["surface"], highlightthickness=0, borderwidth=0)
         mark.create_polygon(widgets.rounded_rect_points(0, 0, 32, 32, 8), fill=c["accent"])
-        mark.create_text(16, 16, text="FD", fill=c["selection_text"], font=widgets._bold("caption"))
+        mark.create_text(16, 16, text="FD", fill=c["selection_text"], font=widgets.bold("caption"))
         mark.pack(side="left")
         words = parts.frame(brand)
         words.pack(side="left", padx=(12, 0))
@@ -177,16 +180,23 @@ class MainWindow:
         self._feed_job = None
         if self.closed:
             return
-        self.desk.demo_tick()
-        if self.desk.complete:
+        try:
+            self.desk.demo_tick()
+        except Exception:  # noqa: BLE001 - the feed stops with a plain banner; the details go to the log
+            log.exception("A demo-feed step failed")
             self.running = False
-            if not self._told_complete:
-                self._told_complete = True
-                self.toast.show(f"Day complete. Every order for {fmt.day_name_text(self.desk.day.name)} is in.",
-                                "info")
-        self.refresh()
-        if self.running:
-            self._feed_job = self.root.after(FEED_MS, self.demo_tick)
+            self.banner.show("The demo feed stopped", ["Something went wrong while moving the day on. "
+                                                       "Press Demo feed to try again."])
+        finally:
+            if self.desk.complete:
+                self.running = False
+                if not self._told_complete:
+                    self._told_complete = True
+                    self.toast.show(f"Day complete. Every order for {fmt.day_name_text(self.desk.day.name)} is in.",
+                                    "info")
+            self.refresh()
+            if self.running:
+                self._feed_job = self.root.after(FEED_MS, self.demo_tick)
 
     def _update_feed_button(self) -> None:
         """Label the feed button for its state: Demo feed, Pause feed, or Day complete."""
@@ -206,13 +216,16 @@ class MainWindow:
         self._inbox_job = None
         if self.closed:
             return
-        results = self.desk.poll_inbox()
-        problems = [error for result in results for error in result["errors"]]
-        if problems:
-            self.banner.show("A file in the inbox couldn't be read", problems)
-        if results:
-            self.refresh()
-        self._schedule_inbox()
+        try:
+            results = self.desk.poll_inbox()
+            problems = [error for result in results for error in result["errors"]]
+            if problems:
+                self.banner.show("A file in the inbox couldn't be read", problems)
+            if results:
+                self.refresh()
+        finally:
+            if not self.closed:
+                self._schedule_inbox()
 
     # ---------------------------------------------------------------- day-level buttons
 
@@ -238,7 +251,14 @@ class MainWindow:
 
     def save_report(self) -> None:
         """Write the day's report and say where it went."""
-        _summary, folder = self.desk.save_report()
+        try:
+            _summary, folder = self.desk.save_report()
+        except OSError as error:
+            log.exception("Saving the report failed")
+            self.banner.show("The report couldn't be saved",
+                             [f"Its folder couldn't be written ({(error.strerror or 'unknown error').lower()}). "
+                              "Check output/reports, then press Save report again."])
+            return
         shown = self._shown_path(folder)
         self.report.show_saved(shown)
         self.toast.show(f"Report saved to {shown}", "ok")
@@ -253,15 +273,19 @@ class MainWindow:
         if self._feed_job is not None:
             self.root.after_cancel(self._feed_job)
             self._feed_job = None
-        errors = self.desk.start_new_day(name)
+        try:
+            errors = self.desk.start_new_day(name)
+        except ValueError as error:
+            self.banner.show("The new day didn't start", [str(error)])
+            self.refresh()
+            return
         self._told_complete = False
         self.banner.hide()
         if errors:
             self.banner.show("Some of this day's files couldn't be read", errors)
-        for order_id in list(self.queue.cards):
-            self.queue.cards.pop(order_id)["wrapper"].destroy()
-        self.queue.selected, self.queue._built = None, False
-        self.orders.selected = None
+        self.queue.reset()
+        self.orders.reset()
+        self.report.reset()
         self.toast.show(f"Started {fmt.day_name_text(name)}. The last day is saved in output/archive.", "ok")
         self.show("queue")
 

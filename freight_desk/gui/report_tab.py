@@ -124,6 +124,11 @@ class ReportView(tk.Frame):
         """Say where the last report was saved."""
         self.saved_label.configure(text=f"Saved to {folder_text}")
 
+    def reset(self) -> None:
+        """Forget the last save and the drawn chart, for a new day."""
+        self.saved_label.configure(text="")
+        self._summary_sig = self._chart_sig = None
+
     def cancel(self) -> None:
         """Stop a postponed chart redraw (when the window closes)."""
         if self._chart_job is not None:

@@ -120,7 +120,7 @@ def _carrier_option(options: list[dict], order_option: dict) -> int | None:
 
 
 def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], today: date, on_option) -> dict:
-    """Draw the decision panel for one queued order; return {"buttons", "message"}.
+    """Draw the decision panel for one queued order; return {"buttons", "message", "flow"}.
 
     The facts, evidence and prices go in parent (which scrolls); the choice buttons go in footer, which stays
     in view at the bottom of the panel. A carrier's Book button sits on its own row when many carriers are
@@ -171,14 +171,13 @@ def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], t
             _rows(parent, cards, recommended, row_buttons)
 
     parts.rule(footer).pack(fill="x")
-    message = label(footer, "", tone="danger", wrap=True)  # packed above the buttons only when there is a problem
+    message = label(footer, "", tone="danger", wrap=True)  # packed above the button row only when there is a problem
     flow = parts.Flow(footer, gap=SPACE // 2)
     flow.pack(fill="x", pady=(12, 0))
-    message.flow = flow
     for group in ("decide", "more"):
         members = [i for i, spec in enumerate(specs) if spec["group"] == group and buttons[i] is None]
         if group == "more" and members and flow.items:
             flow.add(parts.frame(flow, width=SPACE * 2, height=1))  # a little air between the decision and the rest
         for index in members:
             flow.add(make(index)(flow))
-    return {"buttons": buttons, "message": message}
+    return {"buttons": buttons, "message": message, "flow": flow}

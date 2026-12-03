@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from freight_desk.gui.desk import Desk, DeskPaths
 from freight_desk.models import BOOKED, HELD, NEEDS_YOU
@@ -134,6 +135,59 @@ class DeskTests(unittest.TestCase):
         errors = self.desk.start_new_day("problem_files")
         self.assertTrue(errors)
         self.assertTrue(all(isinstance(e, str) for e in errors))
+
+    def test_search_finds_orders_by_carrier_name(self):
+        for po, carrier in (("9900101", "FOXV"), ("9900102", "FOXV"), ("9900103", None)):
+            self.desk.store.save_order(make_order(po_number=po, order_id=po, carrier_id=carrier, status=BOOKED))
+        self.assertEqual([o.order_id for o in self.desk.search_orders("Fox Valley")], ["9900101", "9900102"])
+        self.assertEqual([o.order_id for o in self.desk.search_orders("fox valley ltl")], ["9900101", "9900102"])
+        self.assertEqual([o.order_id for o in self.desk.search_orders("9900103")], ["9900103"])
+        self.assertEqual(len(self.desk.search_orders("")), 3)
+
+    def test_an_inbox_file_that_cannot_be_moved_is_reported_once_and_never_read(self):
+        inbox = self.desk.paths.inbox
+        inbox.mkdir(parents=True, exist_ok=True)
+        self.desk.paths.processed.write_text("not a folder", encoding="utf-8")  # so the move fails
+        (inbox / "morning.csv").write_text(GOOD_ROW, encoding="utf-8")
+        results = self.desk.poll_inbox()
+        self.assertEqual([r["file"] for r in results], ["morning.csv"])
+        self.assertEqual(results[0]["count"], 0)
+        self.assertIn("morning.csv", results[0]["errors"][0])
+        self.assertEqual(self.desk.counts()["total"], 0)
+        self.assertTrue((inbox / "morning.csv").exists())
+        self.assertEqual(self.desk.poll_inbox(), [])  # the same failure is not reported again
+        self.desk.paths.processed.unlink()  # fixed: the next look moves it, then reads it once
+        self.assertEqual([r["count"] for r in self.desk.poll_inbox()], [1])
+        self.assertEqual(self.desk.poll_inbox(), [])
+        self.assertEqual(self.desk.counts()["total"], 1)
+        self.assertTrue((self.desk.paths.processed / "morning.csv").exists())
+
+    def test_an_inbox_file_that_cannot_be_read_stays_in_processed_with_its_error(self):
+        self.desk.paths.inbox.mkdir(parents=True, exist_ok=True)
+        (self.desk.paths.inbox / "locked.csv").write_text(GOOD_ROW, encoding="utf-8")
+        with mock.patch("freight_desk.gui.desk.read_order_file", side_effect=PermissionError(13, "Permission denied")):
+            results = self.desk.poll_inbox()
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["count"], 0)
+        self.assertIn("locked.csv", results[0]["errors"][0])
+        self.assertTrue((self.desk.paths.processed / "locked.csv").exists())
+        self.assertEqual(self.desk.poll_inbox(), [])  # never read twice
+
+    def test_a_failed_archive_keeps_today_open_and_says_so_plainly(self):
+        for _ in range(5):
+            self.desk.demo_tick()
+        before, now = self.desk.counts(), self.desk.clock.now()
+        self.desk.paths.archive.parent.mkdir(parents=True, exist_ok=True)
+        self.desk.paths.archive.write_text("not a folder", encoding="utf-8")
+        with self.assertRaises(ValueError) as caught:
+            self.desk.start_new_day("summer_rush_day")
+        self.assertIn("archive", str(caught.exception))
+        self.assertEqual(self.desk.day.name, "clean_day")
+        self.assertEqual(self.desk.counts(), before)
+        self.assertEqual(self.desk.clock.now(), now)
+        self.assertTrue(self.desk.paths.db.exists())
+        self.desk.demo_tick()  # the store and engine still work
+        self.assertGreaterEqual(self.desk.counts()["total"], before["total"])
 
     def _queued(self, **overrides) -> str:
         values = dict(po_number="9900077", ship_date=datetime(2026, 7, 30).date(),

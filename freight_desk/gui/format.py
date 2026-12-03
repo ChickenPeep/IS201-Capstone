@@ -13,6 +13,9 @@ from freight_desk.rules.address import ADDRESS_FIELDS
 
 DOT = " · "
 
+# The one line shown for a failure nobody planned for; its details go to the log, never to the screen.
+FALLBACK_PROBLEM = "That didn't work. Try again."
+
 # Status → (words on the pill, pill kind). A raw status name is never shown.
 STATUS_PILLS = {
     BOOKED: ("Booked", "booked"),

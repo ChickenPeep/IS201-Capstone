@@ -5,12 +5,15 @@ opened it (a held Return must never also answer the dialog).
 """
 from __future__ import annotations
 
+import logging
 import tkinter as tk
 from tkinter import ttk
 
 from freight_desk.gui import format as fmt
 from freight_desk.gui import parts, theme, widgets
 from freight_desk.gui.parts import SPACE
+
+log = logging.getLogger(__name__)
 
 
 class Dialog(tk.Toplevel):
@@ -162,11 +165,19 @@ class EditField(Dialog):
         try:
             self.on_save(self.field, self.value_var.get())
         except ValueError as error:
-            self.message.configure(text=str(error))
-            self.entry.focus_set()
-            self.entry.select_range(0, "end")  # ready to type the value again
+            self._refused(str(error))
+            return
+        except Exception:  # noqa: BLE001 - anything unplanned: one plain line here, the details in the log
+            log.exception("Saving %s on %s failed", self.field, self.order.order_id)
+            self._refused(fmt.FALLBACK_PROBLEM)
             return
         self.close()
+
+    def _refused(self, text: str) -> None:
+        """Show why the value wasn't saved and get the box ready to type it again."""
+        self.message.configure(text=text)
+        self.entry.focus_set()
+        self.entry.select_range(0, "end")
 
 
 class NewDay(Dialog):
