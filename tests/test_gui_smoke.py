@@ -24,6 +24,11 @@ from tests.test_gui_desk import temp_paths
 REPO = Path(__file__).resolve().parent.parent
 
 
+def shown(text: str) -> str:
+    """Read label text as words: wrapping labels join some words with no-break spaces."""
+    return text.replace("\u00a0", " ")
+
+
 class SourceTests(unittest.TestCase):
     def test_colors_and_fonts_are_declared_only_in_theme(self):
         gui = REPO / "freight_desk" / "gui"
@@ -124,6 +129,27 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(" ".join(lines), "198 orders · 188 on their own · 10 need you")  # compact, then broken
         self.window._fit_status(2000)
         self.assertNotIn("\n", self.window.status_label.cget("text"))
+
+    def test_short_units_stay_together_when_a_line_wraps(self):
+        text = parts.keep_together("Ships to 740 Fairground Ct, Marinette with Prairie Line by Aug 7")
+        self.assertIn("740\u00a0Fairground", text)
+        self.assertIn("Prairie\u00a0Line", text)
+        self.assertTrue(text.endswith("Aug\u00a07"))
+
+    def test_every_wrapping_text_is_guarded_against_lone_words(self):
+        tile = widgets.KpiTile(self.root, "94%", "shipped with no human touch")
+        self.assertTrue(tile.caption_label.cget("text").endswith("human\u00a0touch"))
+        tile.set("95%", "cost of carrier declines")
+        self.assertTrue(tile.caption_label.cget("text").endswith("carrier\u00a0declines"))
+        dialog = dialogs.ConfirmOverCap(self.root, "This is $22.41 over the cap. Book anyway?",
+                                        "Great Lakes Transit charges $665.36 for PO 4600186.", on_yes=lambda: None)
+        texts = [w.cget("text") for w in dialog.content.winfo_children() if isinstance(w, tk.Label)]
+        self.assertTrue(texts and texts[0].endswith("PO\u00a04600186."), texts)
+        dialog.close()
+
+    def test_a_tile_detail_keeps_each_separator_with_the_part_after_it(self):
+        self.assertEqual(decision.detail_pieces("740 Fairground Ct, Marinette · arrives Aug 3 · 2 days"),
+                         ["740 Fairground Ct, Marinette", "· arrives Aug 3", "· 2 days"])
 
     def test_a_status_line_too_wide_for_one_line_first_drops_a_word(self):
         full = "198 orders · 188 handled on their own · 10 need you"
@@ -298,19 +324,19 @@ class WindowSmokeTests(unittest.TestCase):
         with mock.patch.object(self.desk, "act", side_effect=KeyError(order_id)), \
                 self.assertLogs("freight_desk", level="ERROR") as logs:
             queue.run_option(hold)
-        self.assertEqual(queue.message.cget("text"), fmt.FALLBACK_PROBLEM)
+        self.assertEqual(shown(queue.message.cget("text")), fmt.FALLBACK_PROBLEM)
         self.assertNotIn(order_id, queue.message.cget("text"))
         self.assertIn(order_id, "\n".join(logs.output))
         with mock.patch.object(self.desk, "act", side_effect=ValueError("That carrier said no")):
             queue.run_option(hold)
-        self.assertEqual(queue.message.cget("text"), "That carrier said no")
+        self.assertEqual(shown(queue.message.cget("text")), "That carrier said no")
 
     def test_an_unexpected_undo_failure_shows_one_plain_line(self):
         self.window.orders.message = parts.label(self.window.orders.detail.inner, "")
         with mock.patch.object(self.desk, "undo", side_effect=RuntimeError("database is locked")), \
                 self.assertLogs("freight_desk", level="ERROR"):
             self.window.orders._undo("9900077", 1)
-        self.assertEqual(self.window.orders.message.cget("text"), fmt.FALLBACK_PROBLEM)
+        self.assertEqual(shown(self.window.orders.message.cget("text")), fmt.FALLBACK_PROBLEM)
 
     def test_an_unexpected_edit_failure_shows_one_plain_line_and_keeps_the_dialog(self):
         order_id = self._queue_one()
@@ -318,7 +344,7 @@ class WindowSmokeTests(unittest.TestCase):
                                    on_save=mock.Mock(side_effect=RuntimeError("disk I/O error")))
         with self.assertLogs("freight_desk", level="ERROR"):
             dialog.save()
-        self.assertEqual(dialog.message.cget("text"), fmt.FALLBACK_PROBLEM)
+        self.assertEqual(shown(dialog.message.cget("text")), fmt.FALLBACK_PROBLEM)
         self.assertTrue(dialog.winfo_exists())
         dialog.close()
 

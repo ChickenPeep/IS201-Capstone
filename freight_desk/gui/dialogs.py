@@ -47,7 +47,9 @@ class Dialog(tk.Toplevel):
 
     def text(self, parent: tk.Misc, words: str, **options) -> tk.Label:
         """Return a themed label that wraps at the dialog's text width."""
-        return parts.label(parent, words, wraplength=self.TEXT_WIDTH, **options)
+        widget = parts.label(parent, "", wraplength=self.TEXT_WIDTH, **options)
+        parts.set_text(widget, words)
+        return widget
 
     def button(self, text: str, kind: str, command) -> widgets.Button:
         """Add a button to the bottom row; the first one added sits furthest right."""
@@ -172,7 +174,7 @@ class EditField(Dialog):
 
     def _refused(self, text: str) -> None:
         """Show why the value wasn't saved and get the box ready to type it again."""
-        self.message.configure(text=text)
+        parts.set_text(self.message, text)
         self.entry.focus_set()
         self.entry.select_range(0, "end")
 

@@ -14,6 +14,7 @@ from freight_desk.gui import drawing, theme, widgets
 SPACE = 8  # the spacing grid
 
 
+no_orphan, keep_together, set_text = drawing.no_orphan, drawing.keep_together, drawing.set_text  # wrapping text
 colors = drawing.colors  # the derived colors of the preset the window was styled with (one cache for the GUI)
 
 
@@ -45,15 +46,9 @@ def label(parent: tk.Misc, text: str = "", kind: str = "body", tone: str = "text
     widget = tk.Label(parent, text=text, font=font, background=ground, foreground=tone_color(tone, ground),
                       anchor="w", justify="left", borderwidth=0, highlightthickness=0, padx=0, pady=0, **options)
     if wrap:
-        widget.configure(text=no_orphan(text))
+        set_text(widget, text)
         widget.bind("<Configure>", lambda e: widget.configure(wraplength=max(40, e.width)))
     return widget
-
-
-def no_orphan(text: str) -> str:
-    """Join a line's last two words with a no-break space, so wrapping never leaves one word alone (3+ words)."""
-    head, space, last = text.rpartition(" ")
-    return f"{head}\u00a0{last}" if space and len(text.split()) >= 3 else text
 
 
 def frame(parent: tk.Misc, ground: str | None = None, **options) -> tk.Frame:

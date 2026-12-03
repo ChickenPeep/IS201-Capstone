@@ -72,6 +72,12 @@ def _compare(parent: tk.Misc, rows: list[tuple[str, str, str]]) -> None:
         label(table, this, bold=True).grid(row=number, column=2, sticky="w", padx=(0, 32), pady=(4, 0))
 
 
+def detail_pieces(detail: str) -> list[str]:
+    """Split a tile's detail into the parts it may wrap between, each separator kept with the part after it."""
+    first, *rest = detail.split(fmt.DOT)
+    return [first] + [f"{fmt.DOT.lstrip()}{piece}" for piece in rest]
+
+
 def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets.Card:
     """Build one side-by-side price tile, with the button that books it at the bottom."""
     tile = widgets.Card(parent, padding=16)
@@ -87,9 +93,7 @@ def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets
     if card["detail"]:  # wraps between its parts ("arrives Aug 3"), never inside one
         detail = parts.Flow(body, gap=SPACE // 2)
         detail.pack(fill="x", pady=(4, 0))
-        pieces = card["detail"].split(fmt.DOT)
-        for number, piece in enumerate(pieces):
-            words = piece + (fmt.DOT.rstrip() if number < len(pieces) - 1 else "")
+        for words in detail_pieces(card["detail"]):
             detail.add(label(detail, words, kind="caption", tone="muted"))
     for flag in card["flags"]:
         label(body, flag, kind="caption", tone="danger", wrap=True).pack(fill="x", pady=(4, 0))

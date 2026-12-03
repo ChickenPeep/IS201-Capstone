@@ -308,7 +308,7 @@ class WidgetTests(unittest.TestCase):
         tile = self._shown(widgets.KpiTile(self.root, "0", "need you"))
         tile.set("3", "need you now")
         self.assertEqual(tile.value_label.cget("text"), "3")
-        self.assertEqual(tile.caption_label.cget("text"), "need you now")
+        self.assertEqual(tile.caption_label.cget("text").replace("\u00a0", " "), "need you now")
 
     def test_pill_set_changes_kind_and_text(self):
         pill = self._shown(widgets.Pill(self.root, "Booked", "booked"))

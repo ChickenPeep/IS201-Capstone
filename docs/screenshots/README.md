@@ -142,13 +142,25 @@ chart block in Night.
   stray quotes).
 
 **Round 7 (after a third outside review).**
-- A new destination states the usual address once in the evidence line; the suggestion box no longer repeats
-  it (or its past orders) in a bullet.
-- No wrapped line ends on a single word: the last two words of every wrapped line stay together.
+- The suggestion box no longer repeats the usual address (or its past orders) in a bullet. (Its other bullet
+  still restated the ordered address; fixed in round 8.)
+- Labels built to wrap keep their last two words together. (KPI captions, dialog text and text set later
+  were not covered yet; fixed in round 8.)
 - The top status line stays on one line at 1280 in every look: when "handled on their own" doesn't fit it
   becomes "on their own", and only then breaks between parts. The content column's side gutter is 24px.
 - The Report page ends between chart rows (the chart reports where its rows are), with a hairline below.
-- A carrier's recommendation reads "Recommended: best value".
+- A carrier's recommendation read "Recommended: best value" (changed in round 8).
+
+**Round 8 (final; the screenshots in this folder are from this round).**
+- The suggestion box's remaining bullet no longer restates the ordered address: "It's a real address in the
+  ZIP table but new for this school, so it may be a new building."
+- One helper puts every wrapping text on screen (labels, KPI captions, dialog text, problem messages, the
+  report summary): it keeps a house number with its street, short two-word names ("Prairie Line"), and the
+  last two words together, using no-break spaces.
+- A tile's detail keeps each " · " with the part after it ("· arrives Aug 3").
+- A carrier's recommendation reads "Recommended: price and reliability".
+Scores stay at 9 for every screen; this round removed the remaining repeats and lone words the third review
+found.
 
 ## Known small things left
 

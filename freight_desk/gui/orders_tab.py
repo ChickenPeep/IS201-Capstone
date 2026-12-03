@@ -281,4 +281,4 @@ class OrdersView(tk.Frame):
     def _problem(self, text: str) -> None:
         """Show why an Undo didn't happen, under the order's timeline."""
         if self.message is not None and self.message.winfo_exists():
-            self.message.configure(text=text)
+            parts.set_text(self.message, text)

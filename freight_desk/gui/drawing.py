@@ -5,6 +5,7 @@ Everything is styled from theme.py; nothing here declares a color or a font fami
 from __future__ import annotations
 
 import math
+import re
 import tkinter as tk
 from functools import lru_cache
 
@@ -22,6 +23,29 @@ _PILL_BASE = {
     "booked": "ok_text", "needs_you": "danger_text", "held": "held_text",
     "cancelled": "muted_text", "dropped": "muted_text", "fixed": "accent",
 }
+
+
+NO_BREAK = "\u00a0"  # Tk wraps at ordinary spaces only, so a no-break space keeps two words on one line
+
+
+def no_orphan(text: str) -> str:
+    """Join a line's last two words with a no-break space, so wrapping never leaves one word alone (3+ words)."""
+    head, space, last = text.rpartition(" ")
+    return f"{head}{NO_BREAK}{last}" if space and len(text.split()) >= 3 else text
+
+
+def keep_together(text: str) -> str:
+    """Keep short units on one line when text wraps: a house number with its street, a short two-word name
+    ('Prairie Line', 'Fairground Ct'), and the last two words."""
+    text = re.sub(r"\b(\d+) (?=[A-Z])", lambda m: m.group(1) + NO_BREAK, text)
+    text = re.sub(r"\b([A-Z][a-z]+) ([A-Z][a-z]+)\b",
+                  lambda m: f"{m.group(1)}{NO_BREAK}{m.group(2)}" if len(m.group(0)) <= 16 else m.group(0), text)
+    return no_orphan(text)
+
+
+def set_text(widget: tk.Misc, text: str) -> None:
+    """Put wrapping text on a label so that it never breaks inside a short unit or leaves a word alone."""
+    widget.configure(text=keep_together(text))
 
 
 def enable_hidpi() -> None:

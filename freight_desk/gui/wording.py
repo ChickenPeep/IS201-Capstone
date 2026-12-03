@@ -25,11 +25,10 @@ _FIELD_WORDS = {"weight_lb": "weight", "order_value_usd": "order value", "custom
 _COMPARE_NAMES = {"arrival_time": "Arrived", "po_number": "PO number"}
 # A short lead-in for evidence whose remainder doesn't read on its own once the headline is taken off.
 _LEADS = {"DUPLICATE_PO": "Differs from the first copy in: "}
-# Why the tool recommends a choice, by the action it runs ("best value": carrier picks blend price, on-time record
-# and lane history).
+# Why the tool recommends a choice, by the action it runs (carrier picks blend price, on-time record and lane).
 _REASONS = {"confirm": "we never change a real address without you",
             "accept_suggestion": "the school's usual address",
-            "choose_carrier": "best value"}
+            "choose_carrier": "price and reliability"}
 
 _CAPS_WORD = re.compile(r"(?<![\w-])([A-Z][A-Z']+)(?![\w-])")
 _SNAKE = re.compile(r"\b([a-z]+(?:_[a-z]+)+)\b")
@@ -163,8 +162,10 @@ def suggestion_evidence(order: Order, names: dict[str, str]) -> list[str]:
     A new destination's evidence line already gives the school's usual address and its past orders.
     """
     lines = [_sentence(readable(line, names)) for line in (order.suggestion or {}).get("evidence", [])]
-    if order.reason_code == "ADDR_NEW_DESTINATION":
-        lines = [line for line in lines if "usual address" not in line and "past order" not in line]
+    if order.reason_code == "ADDR_NEW_DESTINATION":  # the evidence line above already names both addresses
+        ordered = fmt.address_text(order.street, order.city, order.state, order.zip)
+        lines = [f"It's {line[len(ordered) + 4:]}" if line.startswith(ordered + " is ") else line
+                 for line in lines if "usual address" not in line and "past order" not in line]
     return lines
 
 
@@ -204,7 +205,7 @@ def recommended_note(options: list[dict], declined: set[str]) -> str | None:
     if primary is None:
         return None
     if not primary.get("above_cap"):
-        return "Recommended: " + _REASONS.get(primary.get("action"), "best value")
+        return "Recommended: " + _REASONS.get(primary.get("action"), "price and reliability")
     if declined:
         return "Cheapest that hasn't declined"
     return "Cheapest choice"

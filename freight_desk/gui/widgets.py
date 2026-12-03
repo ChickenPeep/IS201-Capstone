@@ -7,7 +7,7 @@ import tkinter as tk
 from freight_desk.gui import theme
 from freight_desk.gui.drawing import (  # noqa: F401 - pill_colors, rounded_rect_points and enable_hidpi are part of the kit
     CARD_RADIUS, PILL_KINDS, background_of, bold, colors, draw_round, enable_hidpi, hand_cursor, linespace, measure,
-    pill_colors, rounded_rect_points, stroke_box, strong,
+    pill_colors, rounded_rect_points, set_text, stroke_box, strong,
 )
 from freight_desk.gui.toast import Toast  # noqa: F401 - the Toast lives in its own module but belongs to the kit
 
@@ -314,6 +314,7 @@ class KpiTile(Card):
         self.value_label = tk.Label(self.body, text=value, font=theme.font("display"), foreground=c["text"], **common)
         self.caption_label = tk.Label(self.body, text=label, font=theme.font("caption"),
                                       foreground=c["muted_text"], **common)
+        set_text(self.caption_label, label)
         self.value_label.pack(fill="x")
         self.caption_label.pack(fill="x", pady=(4, 0))
         self.value_label.bind("<Configure>", lambda _e: self._fit_value())
@@ -322,7 +323,7 @@ class KpiTile(Card):
         """Show a new value, and a new label when one is given."""
         self.value_label.configure(text=value)
         if label is not None:
-            self.caption_label.configure(text=label)
+            set_text(self.caption_label, label)
         self._fit_value()
 
     def _fit_value(self) -> None:

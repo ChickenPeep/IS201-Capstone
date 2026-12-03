@@ -31,7 +31,7 @@ def chart_rows(figure, shown_height: int) -> list[tuple[float, float]]:
     """Return each drawn row of the chart (bar, its label and its count) as (top, bottom) pixels in the widget."""
     renderer = figure.canvas.get_renderer()
     scale = shown_height / max(1.0, figure.bbox.height)
-    items = [figure._suptitle] if figure._suptitle else []
+    items = list(figure.texts)  # the title (suptitle) is one of the figure's own texts
     for ax in figure.axes:
         items += [*ax.patches, *ax.texts, *ax.get_yticklabels(), *ax.get_xticklabels()]
         items += [ax.get_legend()] if ax.get_legend() else []
@@ -104,8 +104,8 @@ class ReportView(tk.Frame):
             for tile, (value, words) in zip(self.tiles, kpi_values(summary)):
                 tile.set(value, words)
             desk = self.window.desk
-            self.summary_label.configure(
-                text=f"Outcomes so far for {fmt.day_name_text(desk.day.name)}, "
+            parts.set_text(
+                self.summary_label, f"Outcomes so far for {fmt.day_name_text(desk.day.name)}, "
                      f"{fmt.short_date(desk.day.operating_date)}. Save report writes the summary, three CSV files "
                      "and this chart (always in light colors, ready to print).")
         self._chart_soon(sig)

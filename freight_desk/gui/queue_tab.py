@@ -318,7 +318,7 @@ class QueueView(tk.Frame):
     def show_problem(self, text: str) -> None:
         """Show why an action didn't happen, in plain words, just above the buttons."""
         if self.message is not None and self.message.winfo_exists():
-            self.message.configure(text=text)
+            parts.set_text(self.message, text)
             if not self.message.winfo_ismapped():
                 self.message.pack(fill="x", pady=(12, 0), before=self.flow)
 

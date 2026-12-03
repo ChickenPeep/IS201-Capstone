@@ -85,9 +85,11 @@ class SuggestionEvidenceTests(unittest.TestCase):
                            suggestion={"field": "address", "after": {"street": "2660 CARDINAL DR", "city": "WAUSAU"},
                                        "evidence": ["customer C053's usual address is 2660 CARDINAL DR, WAUSAU, WI "
                                                     "54401 (14 past orders)",
-                                                    "740 FAIRGROUND CT is a real address but new for this customer"]})
+                                                    "740 FAIRGROUND CT, MARINETTE, WI 54143 is a real address in the ZIP "
+                                                    "table but new for this customer, so it may be a new building"]},
+                           street="740 FAIRGROUND CT", city="MARINETTE", state="WI", zip="54143")
         self.assertEqual(wording.suggestion_evidence(order, NAMES),
-                         ["740 Fairground Ct is a real address but new for this school"])
+                         ["It's a real address in the ZIP table but new for this school, so it may be a new building"])
 
     def test_other_suggestions_keep_all_their_evidence(self):
         order = make_order(reason_code="ADDR_ZIP_WRONG", suggestion={"field": "zip", "after": "53705",
@@ -170,7 +172,7 @@ class RecommendedNoteTests(unittest.TestCase):
 
     def test_a_recommendation_gives_its_reason(self):
         self.assertEqual(wording.recommended_note(self.options(False), {"LAKE"}),
-                         "Recommended: best value")
+                         "Recommended: price and reliability")
         self.assertEqual(wording.recommended_note(self.options(False, "confirm"), set()),
                          "Recommended: we never change a real address without you")
         self.assertEqual(wording.recommended_note(self.options(False, "accept_suggestion"), set()),
