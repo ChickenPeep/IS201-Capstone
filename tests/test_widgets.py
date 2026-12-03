@@ -177,6 +177,7 @@ class WidgetTests(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError as error:
             self.skipTest(f"no display: {error}")
+        widgets.pin_text_scaling(self.root)  # as app.py does, so Windows lays out the same 13px text
         try:  # mapped (so synthetic events are delivered) but invisible
             self.root.attributes("-alpha", 0.0)
         except tk.TclError:

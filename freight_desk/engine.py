@@ -148,9 +148,11 @@ def reason_text(code: str | None) -> str:
 
 
 def _is_blank(value: object) -> bool:
-    """True for a missing value: blank, or an address with any of its four parts blank."""
+    """True for a missing value: blank, zero or less (a weight or pallet count), or an address with a blank part."""
     if isinstance(value, dict):
         return any(value.get(name) in (None, "") for name in ADDRESS_FIELDS)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value <= 0
     return value is None or value == ""
 
 

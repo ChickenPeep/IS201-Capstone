@@ -436,6 +436,33 @@ class ActionTests(unittest.TestCase):
                 self.assertEqual(self.store.get_order("10001").status, BOOKED)
                 self.store.close()
 
+    def test_after_undoing_a_fix_that_replaced_a_zero_weight_the_fixed_weight_is_recommended(self):
+        engine = self.engine()
+        engine.ingest([make_order(weight_lb=0.0)])
+        engine.tick()
+        [fix] = self.store.fixes("10001")
+        self.assertEqual(fix["code"], "WEIGHT_MISSING")
+        engine.undo_fix("10001", fix["id"])
+        options = engine.options_for("10001")
+        [primary] = [o for o in options if o.get("primary")]
+        self.assertEqual(primary["label"], "Use the fixed weight, 1800")
+        keep = next(o for o in options if o["label"].startswith("Keep"))
+        self.assertEqual(keep["label"], "Keep the weight as 0")
+        self.assertFalse(keep.get("primary"), "keeping 0 lb is never the default")
+
+    def test_after_undoing_a_fix_that_replaced_zero_pallets_the_fixed_count_is_recommended(self):
+        engine = self.engine()
+        engine.ingest([make_order(pallets=0)])
+        engine.tick()
+        [fix] = self.store.fixes("10001")
+        self.assertEqual(fix["code"], "PALLETS_MISSING")
+        engine.undo_fix("10001", fix["id"])
+        options = engine.options_for("10001")
+        [primary] = [o for o in options if o.get("primary")]
+        self.assertEqual(primary["label"], "Use the fixed pallets, 3")
+        keep = next(o for o in options if o["label"].startswith("Keep"))
+        self.assertFalse(keep.get("primary"), "keeping 0 pallets is never the default")
+
     def test_after_undoing_a_fix_that_changed_a_value_keeping_it_is_still_recommended(self):
         engine = self.engine()
         engine.ingest([make_order(weight_lb=18000.0)])

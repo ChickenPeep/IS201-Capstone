@@ -9,7 +9,7 @@ except ImportError:  # some Pythons (e.g. Homebrew without python-tk) have no tk
     raise unittest.SkipTest("tkinter is not installed, so the window tests are skipped") from None
 from tkinter import font as tkfont
 
-from freight_desk.gui import theme
+from freight_desk.gui import theme, widgets
 
 KEYS = {
     "BG", "SURFACE", "TEXT", "MUTED", "ACCENT", "ON_ACCENT", "DANGER", "OK", "BORDER",
@@ -188,6 +188,7 @@ class ApplyTests(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError as error:
             self.skipTest(f"no display: {error}")
+        widgets.pin_text_scaling(self.root)  # as app.py does, so Windows lays out the same 13px text
         self.root.withdraw()
 
     def tearDown(self):
