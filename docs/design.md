@@ -466,7 +466,8 @@ one line each, in plain words:
 - **Look.** Everything is Python: four built-in looks (`dispatch`, `night`, `bus`, `clean`) chosen in
   `settings.json`, all with readable contrast, and the report chart drawn live inside the window.
 - **Chart.** One bar per failure type, split into fixed automatically and set aside.
-- **Windows.** Text is drawn at its 100%-scaling size so 125% display scaling can't clip it, and touchpad
-  scrolling moves in whole steps.
+- **Windows.** Font points are drawn as pixels (13pt = 13px), the same layout as on the Mac, so no
+  display scaling can clip a label (text is smaller on high-DPI laptops), and touchpad scrolling moves
+  in whole steps.
 - **Start-up.** An old Python, a missing tkinter or package, or a broken `settings.json` ends in one
   plain sentence instead of an error dump.

@@ -39,7 +39,7 @@ def main() -> None:
         startup.stop_if(str(error))
     widgets.enable_hidpi()  # before the first window exists
     root = tk.Tk()
-    widgets.pin_text_scaling(root)  # Windows: text drawn at 100%-scaling size so it fits the layout
+    widgets.pin_text_scaling(root)  # Windows: tk scaling 1.0, since the layout is in fixed pixels, fonts must be too
     desk = Desk(paths, settings)
     theme.apply(root, desk.settings.theme)
     MainWindow(root, desk)

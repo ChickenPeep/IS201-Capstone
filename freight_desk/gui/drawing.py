@@ -57,14 +57,15 @@ def enable_hidpi() -> None:
         pass
 
 
-WINDOWS_TEXT_SCALING = 96 / 72  # Tk pixels per point at 100% Windows display scaling
+WINDOWS_TEXT_SCALING = 1.0  # one Tk pixel per point: 13pt text is 13px, as on the Mac
 
 
 def pin_text_scaling(root: tk.Misc) -> None:
-    """On Windows, draw text at its 100%-scaling size whatever the display scaling, so it fits the layout.
+    """On Windows, draw a font's points as pixels (13pt = 13px), exactly the layout polished on the Mac.
 
-    The layout is measured in pixels but fonts are in points; at 125% Windows would draw 13pt text about
-    22px tall instead of 17px and clip it. Mac and Linux are left as they are."""
+    The layout is measured in fixed pixels, so fonts must be in pixels too: Windows would otherwise draw
+    13pt text 17px tall at 100% and about 22px at 125%, and clip labels. DPI awareness stays on, so text
+    stays crisp; on a high-DPI laptop it is smaller. Mac and Linux are left as they are."""
     if root.tk.call("tk", "windowingsystem") == "win32":
         root.tk.call("tk", "scaling", WINDOWS_TEXT_SCALING)
 

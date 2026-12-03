@@ -74,7 +74,7 @@ class SourceTests(unittest.TestCase):
         for system, pinned in (("win32", True), ("aqua", False), ("x11", False)):
             root = FakeRoot(system)
             widgets.pin_text_scaling(root)
-            expected = [("tk", "windowingsystem")] + ([("tk", "scaling", 96 / 72)] if pinned else [])
+            expected = [("tk", "windowingsystem")] + ([("tk", "scaling", 1.0)] if pinned else [])
             self.assertEqual(root.tk.calls, expected, system)
 
     def test_wheel_steps_on_windows_always_divide_by_120(self):
