@@ -189,6 +189,39 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(texts, ["Fixed automatically", "Set aside for coordinator"])
         self.assertIn("What went wrong today, and who handled it", self.all_text(figure))
 
+    def test_one_stacked_bar_per_failure_type_centred_on_its_label(self):
+        ax = self.axes(report.build_chart_figure(self.store, Settings()))
+        ticks = {round(float(y), 3) for y in ax.get_yticks()}
+        centres = [round(p.get_y() + p.get_height() / 2, 3) for p in ax.patches]
+        self.assertEqual(set(centres), ticks)
+        self.assertEqual(len(ticks), len(ax.get_yticklabels()))
+        for tick in ticks:  # the total bar and the fixed bar on top of it, nothing dodged beside them
+            self.assertLessEqual(centres.count(tick), 2)
+        for patch in ax.patches:
+            self.assertEqual(patch.get_x(), 0)
+
+    def test_rows_sorted_by_total_descending(self):
+        ax = self.axes(report.build_chart_figure(self.store, Settings()))
+        totals = {}
+        for row in report.failure_counts(self.store):
+            totals[row["problem"]] = totals.get(row["problem"], 0) + row["count"]
+        top_to_bottom = [t.get_text() for t in sorted(ax.get_yticklabels(), key=lambda t: t.get_position()[1])]
+        if ax.yaxis_inverted() is False:
+            top_to_bottom.reverse()
+        shown = [totals[label] for label in top_to_bottom]
+        self.assertEqual(shown, sorted(shown, reverse=True))
+
+    def test_value_label_at_the_bar_end(self):
+        self.store.add_event("A4", AT, NEEDS_YOU, "Needs you", {"reason_code": "WEIGHT_DECIMAL"})
+        ax = self.axes(report.build_chart_figure(self.store, Settings()))
+        labels = [t.get_text() for t in ax.texts if t.get_text()]
+        self.assertEqual(len(labels), len(ax.get_yticklabels()))
+        self.assertIn("1 fixed · 1 set aside", labels)
+        self.assertEqual(labels.count("1"), len(labels) - 1)
+
+    def test_carrier_declined_label_says_what_happened(self):
+        self.assertEqual(report.short_label(report.CARRIER_DECLINED), "Carrier declined → rebooked")
+
     def test_undone_fix_counts_as_set_aside_not_fixed(self):
         rows = report.failure_counts(self.store)
         by_label = {(r["problem"], r["handled"]): r["count"] for r in rows}

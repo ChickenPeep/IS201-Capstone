@@ -12,6 +12,7 @@ matplotlib.use("Agg")  # before seaborn, which imports pyplot; the GUI embeds th
 import pandas as pd  # noqa: E402
 import seaborn as sns  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
 
 from freight_desk.engine import CHECK_FAILED, DECLINED, FIX_UNDONE, UNPRICEABLE, reason_text  # noqa: E402
 from freight_desk.gui.theme import CHART_COLORS  # noqa: E402 - pure color helper; theme loads tkinter lazily
@@ -66,7 +67,7 @@ SHORT_LABELS = {
     FIX_UNDONE: "Automatic fix undone",
     CHECK_FAILED: "Check couldn't finish",
     UNPRICEABLE: "Can't be priced",
-    CARRIER_DECLINED: "Carrier declined",
+    CARRIER_DECLINED: "Carrier declined → rebooked",
 }
 
 BOOKINGS_COLUMNS = [
@@ -307,11 +308,22 @@ def _settings(settings: Settings | None) -> Settings:
     return settings if settings is not None else load_settings(SETTINGS_FILE)
 
 
+def _bar_label(fixed: int, set_aside: int) -> str:
+    """Write the label at a bar's end: the count when only one kind, '4 fixed · 1 set aside' when both."""
+    if fixed and set_aside:
+        return f"{fixed} fixed · {set_aside} set aside"
+    return str(fixed + set_aside)
+
+
 def build_chart_figure(store: Store, settings: Settings | None = None) -> Figure:
-    """Draw the outcomes chart (failure type × who handled it) as a Figure the report saves and the GUI embeds."""
+    """Draw the outcomes chart (failure type × who handled it) as a Figure the report saves and the GUI embeds.
+
+    One stacked bar per failure type: the total in the set-aside color with the fixed count drawn over it from
+    zero, so each bar sits centred on its label and the set-aside part is what shows past the fixed part.
+    """
     fixed_color, set_aside_color = CHART_COLORS(_settings(settings).theme)
-    data = pd.DataFrame(failure_counts(store), columns=["problem", "handled", "count"])
-    problems = data["problem"].drop_duplicates().tolist()
+    counts = pd.DataFrame(failure_counts(store), columns=["problem", "handled", "count"])
+    problems = counts["problem"].drop_duplicates().tolist()  # already sorted by total, largest first
     height = max(3.2, 1.6 + 0.36 * len(problems))
     figure = Figure(figsize=(9.5, height), dpi=CHART_DPI, facecolor="white")
     ax = figure.add_subplot()
@@ -325,29 +337,33 @@ def build_chart_figure(store: Store, settings: Settings | None = None) -> Figure
         figure.subplots_adjust(top=0.85, bottom=0.05, left=0.05, right=0.95)
         return figure
 
+    bars = counts.pivot(index="problem", columns="handled", values="count").reindex(problems).fillna(0)
+    bars = bars.reindex(columns=[FIXED, SET_ASIDE], fill_value=0).astype(int)
+    bars["total"] = bars[FIXED] + bars[SET_ASIDE]
+    bars = bars.reset_index()
+    common = dict(data=bars, y="problem", order=problems, orient="h", ax=ax, width=0.6, errorbar=None,
+                  saturation=1)  # saturation=1 keeps the exact theme colors
     with sns.axes_style("white"):
-        sns.barplot(
-            data=data, x="count", y="problem", hue="handled", hue_order=[FIXED, SET_ASIDE],
-            palette={FIXED: fixed_color, SET_ASIDE: set_aside_color}, orient="h", ax=ax,
-            order=problems, width=0.8, errorbar=None, saturation=1,  # exact theme colors
-        )
-    for container in ax.containers:
-        labels = [f"{bar.get_width():.0f}" if bar.get_width() > 0 else "" for bar in container]
-        ax.bar_label(container, labels=labels, padding=3, fontsize=9, color=TEXT_COLOR)
+        sns.barplot(x="total", color=set_aside_color, **common)
+        sns.barplot(x=FIXED, color=fixed_color, **common)
+    labels = [_bar_label(f, a) for f, a in zip(bars[FIXED], bars[SET_ASIDE])]
+    ax.bar_label(ax.containers[0], labels=labels, padding=4, fontsize=9, color=TEXT_COLOR)
 
     ax.set_xlabel("Orders", color=MUTED_COLOR)
     ax.set_ylabel("")
     ax.tick_params(axis="y", length=0, labelsize=10, labelcolor=TEXT_COLOR)
     ax.tick_params(axis="x", labelsize=9, labelcolor=MUTED_COLOR)
     ax.xaxis.get_major_locator().set_params(integer=True)
-    ax.set_xlim(0, max(1, int(data["count"].max())) * 1.12)
+    longest = max(len(label) for label in labels)
+    ax.set_xlim(0, max(1, int(bars["total"].max())) * (1.12 if longest <= 2 else 1.35))
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         ax.spines[side].set_color("#C9C9C9")
     ax.grid(axis="x", color="#EEEEEE", linewidth=0.8)
     ax.set_axisbelow(True)
-    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, frameon=False, fontsize=10,
+    handles = [Patch(color=fixed_color, label=FIXED), Patch(color=set_aside_color, label=SET_ASIDE)]
+    ax.legend(handles=handles, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, frameon=False, fontsize=10,
               handlelength=1.2, borderaxespad=0.3)
     figure.tight_layout()  # makes room for the suptitle and the legend above the bars
     return figure
