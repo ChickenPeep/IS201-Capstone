@@ -1,0 +1,338 @@
+from __future__ import annotations
+
+import unittest
+from datetime import date, datetime
+
+from freight_desk.carriers import AlwaysAccept
+from freight_desk.engine import Engine
+from freight_desk.models import BOOKED, CANCELLED, HELD, NEEDS_YOU
+from freight_desk.settings import Settings
+from freight_desk.store import Store
+from tests.helpers import c003_order, fixture_reference, make_order
+
+
+class StubClock:
+    """A clock fixed at 2026-07-28 08:00."""
+
+    def __init__(self) -> None:
+        self.today = date(2026, 7, 28)
+
+    def now(self) -> datetime:
+        """Return the fixed time."""
+        return datetime(2026, 7, 28, 8, 0)
+
+
+class DeclineAll:
+    """Responses where every carrier declines every offer."""
+
+    def responds(self, po_number, carrier_id):
+        """Always return "decline"."""
+        return "decline"
+
+
+NEW_PLACE = dict(street="500 MAIN ST", city="APPLETON", zip="54911")
+
+
+class ActionTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Store(":memory:")
+        self.addCleanup(self.store.close)
+
+    def engine(self, responses=None, settings=None):
+        """Build an engine over the fixture reference, the stub clock and the given responses and settings."""
+        return Engine(fixture_reference(), settings or Settings(coordinator_name="Dana"), self.store,
+                      responses or AlwaysAccept(), StubClock())
+
+    def queued_new_destination(self, engine):
+        """Ingest and tick one order to an address the customer has never used, and return it."""
+        engine.ingest([make_order(**NEW_PLACE)])
+        engine.tick()
+        order = self.store.get_order("10001")
+        self.assertEqual(order.reason_code, "ADDR_NEW_DESTINATION")
+        return order
+
+    def assert_decision(self, action):
+        """Check the last decision is this action, by the configured coordinator, with a DECISION event."""
+        decision = self.store.decisions("10001")[-1]
+        self.assertEqual(decision["action"], action)
+        self.assertEqual(decision["who"], "Dana")
+        self.assertTrue(decision["detail"])
+        self.assertIn("DECISION", [e["kind"] for e in self.store.events("10001")])
+
+    # ------------------------------------------------------------ suggestions and confirmations
+
+    def test_accept_suggestion_books_at_usual_address(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        engine.accept_suggestion("10001")
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, BOOKED)
+        self.assertEqual((order.street, order.zip), ("1200 OAK ST", "54901"))
+        self.assertIsNone(order.suggestion)
+        self.assert_decision("accept_suggestion")
+
+    def test_accept_without_a_suggestion_is_refused(self):
+        engine = self.engine()
+        engine.ingest([make_order(due_date=date(2026, 7, 20))])  # dates backwards: nothing to suggest
+        engine.tick()
+        with self.assertRaises(ValueError):
+            engine.accept_suggestion("10001")
+        self.assertEqual(self.store.decisions(), [])
+
+    def test_confirm_books_as_ordered(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        engine.confirm("10001", "ADDR_NEW_DESTINATION")
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, BOOKED)
+        self.assertEqual(order.street, "500 MAIN ST")
+        self.assertIn("ADDR_NEW_DESTINATION", order.confirmed)
+        self.assert_decision("confirm")
+
+    # ------------------------------------------------------------ editing a field
+
+    def test_edit_to_bad_value_returns_to_queue_with_new_reason(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        engine.edit_field("10001", "zip", "54931")
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, NEEDS_YOU)
+        self.assertEqual(order.reason_code, "ADDR_ZIP_WRONG")
+        self.assertEqual(order.zip, "54931")
+        self.assert_decision("edit_field")
+
+    def test_edit_parses_like_intake_and_books(self):
+        engine = self.engine()
+        engine.ingest([make_order(weight_lb=None, pallets=None)])
+        engine.tick()
+        self.assertEqual(self.store.get_order("10001").reason_code, "WEIGHT_MISSING")
+        engine.edit_field("10001", "weight_lb", "1,800 lbs")
+        order = self.store.get_order("10001")
+        self.assertEqual(order.weight_lb, 1800.0)
+        self.assertEqual(order.status, BOOKED)
+
+    def test_edit_cleans_text_like_intake(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        engine.edit_field("10001", "street", "1200 Oak Street.")
+        engine.edit_field("10001", "zip", "54901")
+        engine.edit_field("10001", "city", "Oshkosh")
+        order = self.store.get_order("10001")
+        self.assertEqual((order.street, order.city, order.zip), ("1200 OAK ST", "OSHKOSH", "54901"))
+        self.assertEqual(order.status, BOOKED)
+
+    def test_edit_to_unreadable_value_changes_nothing(self):
+        engine = self.engine()
+        engine.ingest([make_order(weight_lb=None)])
+        engine.tick()
+        before = self.store.get_order("10001")
+        for field, raw in (("weight_lb", "heavy"), ("pallets", "2.5"), ("ship_date", "next week"), ("city", "  ")):
+            with self.assertRaises(ValueError) as caught:
+                engine.edit_field("10001", field, raw)
+            self.assertNotIn("_", str(caught.exception))  # a plain message, never a field code
+        with self.assertRaises(ValueError):
+            engine.edit_field("10001", "colour", "red")
+        self.assertEqual(self.store.get_order("10001"), before)
+        self.assertEqual(self.store.decisions(), [])
+
+    # ------------------------------------------------------------ choosing a carrier
+
+    def test_choose_carrier_over_cap_books_and_logs_decision(self):
+        # A 0% cap puts every carrier but the cheapest above it.
+        engine = self.engine(DeclineAll(), Settings(coordinator_name="Dana", price_cap_pct=0.0))
+        engine.ingest([make_order()])
+        engine.tick()
+        order = self.store.get_order("10001")
+        self.assertEqual(order.reason_code, "NO_CARRIER_UNDER_CAP")
+        over = [o for o in order.options if o["above_cap"]]
+        self.assertTrue(over, "the fixture should price at least one carrier above the cap")
+        pick = over[-1]
+        engine.choose_carrier("10001", pick["carrier_id"])
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, BOOKED)
+        self.assertEqual(order.carrier_id, pick["carrier_id"])
+        self.assertEqual(order.price, pick["price"])
+        [booking] = self.store.bookings()
+        self.assertEqual(booking["carrier_id"], pick["carrier_id"])
+        self.assertEqual(self.store.used(pick["carrier_id"], order.ship_date), 1)
+        self.assert_decision("choose_carrier")
+        decision = self.store.decisions("10001")[-1]
+        self.assertIn(pick["carrier_name"], decision["detail"])
+        self.assertIn("over the price cap by $", decision["detail"])
+
+    def test_choose_a_full_carrier_is_refused(self):
+        engine = self.engine(DeclineAll())
+        engine.ingest([make_order()])
+        engine.tick()
+        order = self.store.get_order("10001")
+        pick = order.options[0]
+        ship = date.fromisoformat(pick["ship_date"])
+        for _ in range(5):
+            self.store.take(pick["carrier_id"], ship)
+        with self.assertRaisesRegex(ValueError, "carrier full"):
+            engine.choose_carrier("10001", pick["carrier_id"])
+        self.assertEqual(self.store.get_order("10001").status, NEEDS_YOU)
+        self.assertEqual(self.store.bookings(), [])
+        self.assertEqual(self.store.decisions(), [])
+
+    def test_choose_a_blocked_carrier_is_refused(self):
+        engine = self.engine(DeclineAll())
+        engine.ingest([make_order()])
+        engine.tick()
+        with self.assertRaisesRegex(ValueError, "Driftless Logistics can't take this order"):
+            engine.choose_carrier("10001", "DRFT")
+        self.assertEqual(self.store.decisions(), [])
+
+    def test_choose_a_late_carrier_books_and_says_so(self):
+        engine = self.engine()
+        engine.ingest([c003_order()])  # due the day after it ships, two days' drive away
+        engine.tick()
+        order = self.store.get_order("10001")
+        self.assertEqual(order.reason_code, "DEADLINE_UNREACHABLE")
+        pick = order.options[0]
+        engine.choose_carrier("10001", pick["carrier_id"])
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, BOOKED)
+        self.assertIn("after the due date", self.store.decisions("10001")[-1]["detail"])
+
+    # ------------------------------------------------------------ hold, release, cancel
+
+    def test_hold_release_cancel(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        engine.hold("10001")
+        self.assertEqual(self.store.get_order("10001").status, HELD)
+        self.assert_decision("hold")
+        engine.tick()
+        self.assertEqual(self.store.get_order("10001").status, HELD)  # the loop leaves a held order alone
+        engine.release("10001")
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, NEEDS_YOU)
+        self.assertEqual(order.reason_code, "ADDR_NEW_DESTINATION")
+        self.assert_decision("release")
+        engine.cancel("10001")
+        self.assertEqual(self.store.get_order("10001").status, CANCELLED)
+        self.assert_decision("cancel")
+        with self.assertRaises(ValueError):
+            engine.release("10001")
+
+    def test_cancel_a_booked_order_gives_the_slot_back(self):
+        engine = self.engine()
+        engine.ingest([make_order()])
+        engine.tick()
+        order = self.store.get_order("10001")
+        carrier, ship = order.carrier_id, order.ship_date
+        self.assertEqual(self.store.used(carrier, ship), 1)
+        engine.cancel("10001")
+        self.assertEqual(self.store.get_order("10001").status, CANCELLED)
+        self.assertEqual(self.store.bookings(), [])
+        self.assertEqual(self.store.used(carrier, ship), 0)
+
+    # ------------------------------------------------------------ undoing an automatic fix
+
+    def test_undo_fix_unbooks_and_blocks(self):
+        engine = self.engine()
+        engine.ingest([make_order(weight_lb=18000.0)])
+        engine.tick()
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, BOOKED)
+        carrier, ship = order.carrier_id, order.ship_date
+        [fix] = self.store.fixes("10001")
+
+        engine.undo_fix("10001", fix["id"])
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, NEEDS_YOU)
+        self.assertEqual(order.reason_code, "FIX_UNDONE")
+        self.assertEqual(order.weight_lb, 18000)
+        self.assertIn("WEIGHT_DECIMAL", order.blocked_fixes)
+        self.assertTrue(any("18000" in line for line in order.evidence))
+        self.assertTrue(any("1800" in line and "18000" not in line for line in order.evidence))
+        self.assertIsNone(order.carrier_id)
+        self.assertEqual(self.store.bookings(), [])
+        self.assertEqual(self.store.used(carrier, ship), 0)
+        self.assertTrue(self.store.fixes("10001")[0]["undone"])
+        self.assert_decision("undo_fix")
+
+        engine.tick()
+        self.assertEqual(self.store.get_order("10001").weight_lb, 18000)
+        # Even sent back through the checks, the undone fix is never applied again.
+        engine.hold("10001")
+        engine.release("10001")
+        order = self.store.get_order("10001")
+        self.assertEqual(order.weight_lb, 18000)
+        self.assertEqual(order.status, NEEDS_YOU)
+        self.assertEqual(len(self.store.fixes("10001")), 1)
+
+    def test_undo_twice_is_refused(self):
+        engine = self.engine()
+        engine.ingest([make_order(weight_lb=18000.0)])
+        engine.tick()
+        [fix] = self.store.fixes("10001")
+        engine.undo_fix("10001", fix["id"])
+        with self.assertRaises(ValueError):
+            engine.undo_fix("10001", fix["id"])
+
+    def test_after_undo_the_coordinator_can_take_the_fixed_value_back(self):
+        engine = self.engine()
+        engine.ingest([make_order(weight_lb=18000.0)])
+        engine.tick()
+        [fix] = self.store.fixes("10001")
+        engine.undo_fix("10001", fix["id"])
+        labels = {o["label"]: o for o in engine.options_for("10001")}
+        use_fixed = next(o for label, o in labels.items() if label.startswith("Use"))
+        self.assertIn("1800", use_fixed["label"])
+        keep = next(o for label, o in labels.items() if label.startswith("Keep"))
+        self.assertIn("18000", keep["label"])
+        getattr(engine, use_fixed["action"])("10001", **use_fixed["args"])
+        order = self.store.get_order("10001")
+        self.assertEqual(order.weight_lb, 1800.0)
+        self.assertEqual(order.status, BOOKED)
+
+    # ------------------------------------------------------------ the options a queue item offers
+
+    def test_options_for_new_destination(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        options = engine.options_for("10001")
+        labels = [o["label"] for o in options]
+        for label in ("Book as ordered", "Use suggested address", "Hold", "Cancel"):
+            self.assertIn(label, labels)
+        self.assertTrue(any(label.startswith("Edit") for label in labels))
+        self.assertEqual(labels[0], "Book as ordered")
+        self.assertTrue(options[0].get("primary"))
+        self.assertEqual(sum(1 for o in options if o.get("primary")), 1)
+        self.assertEqual(labels[-2:], ["Hold", "Cancel"])
+        for option in options:
+            self.assertEqual(set(option) - {"primary"}, {"label", "action", "args"})
+            self.assertTrue(callable(getattr(engine, option["action"])))
+        book = options[0]
+        self.assertEqual((book["action"], book["args"]), ("confirm", {"code": "ADDR_NEW_DESTINATION"}))
+
+    def test_options_for_carriers_use_names_and_money(self):
+        engine = self.engine(DeclineAll())
+        engine.ingest([make_order()])
+        engine.tick()
+        order = self.store.get_order("10001")
+        options = engine.options_for("10001")
+        carrier_options = [o for o in options if o["action"] == "choose_carrier"]
+        self.assertEqual(len(carrier_options), len(order.options))
+        cheapest = order.options[0]
+        self.assertEqual(carrier_options[0]["label"], f"Book {cheapest['carrier_name']} ${cheapest['price']:,.2f}")
+        self.assertEqual(carrier_options[0]["args"], {"carrier_id": cheapest["carrier_id"]})
+        self.assertIs(options[0], carrier_options[0])
+        self.assertTrue(options[0].get("primary"))
+        for option in carrier_options:
+            self.assertNotIn(option["args"]["carrier_id"], option["label"])
+
+    def test_options_for_a_held_order_offer_release(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        engine.hold("10001")
+        labels = [o["label"] for o in engine.options_for("10001")]
+        self.assertEqual(labels[0], "Release")
+        self.assertNotIn("Hold", labels)
+        self.assertEqual(labels[-1], "Cancel")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,7 +13,7 @@ from freight_desk.cleanup import (
     normalize_zip,
     similarity,
 )
-from freight_desk.intake import REQUIRED_COLUMNS, IntakeResult, read_order_file
+from freight_desk.intake import REQUIRED_COLUMNS, IntakeResult, parse_field, read_order_file
 from tests.helpers import make_order
 
 FIX = Path("tests/fixtures/orders")
@@ -170,6 +170,30 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(order.po_number, "10482")
         self.assertEqual(order.sku, "PAP-100")
         self.assertEqual(order.entered["po_number"], " 10482 ")
+
+
+class ParseFieldTests(unittest.TestCase):
+    def test_parses_each_kind_of_cell_like_intake(self):
+        self.assertEqual(parse_field("weight_lb", "1,800 lbs"), 1800.0)
+        self.assertEqual(parse_field("pallets", "2.0"), 2)
+        self.assertEqual(parse_field("order_value_usd", "$2,400"), 2400.0)
+        self.assertEqual(parse_field("ship_date", "8/3/2026"), date(2026, 8, 3))
+        self.assertEqual(parse_field("sku", " pap-100 "), "PAP-100")
+        self.assertEqual(parse_field("city", " Oshkosh "), "Oshkosh")
+
+    def test_unreadable_cells_become_none(self):
+        self.assertIsNone(parse_field("weight_lb", "12OO"))
+        self.assertIsNone(parse_field("pallets", "two"))
+        self.assertIsNone(parse_field("due_date", "soon"))
+
+    def test_unknown_field_is_refused(self):
+        with self.assertRaises(ValueError):
+            parse_field("colour", "red")
+
+    def test_intake_and_parse_field_agree_on_every_column(self):
+        order = read_order_file(FIX / "good.csv").orders[0]
+        for name in REQUIRED_COLUMNS:
+            self.assertEqual(getattr(order, name), parse_field(name, order.entered[name]), name)
 
 
 if __name__ == "__main__":

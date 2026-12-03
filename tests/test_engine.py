@@ -187,7 +187,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.store.get_order("10001").status, BOOKED)
         bad_zip = self.store.get_order("20001")
         self.assertEqual(bad_zip.status, NEEDS_YOU)
-        self.assertEqual(bad_zip.reason_code, "NO_CARRIER")
+        self.assertEqual(bad_zip.reason_code, "UNPRICEABLE")
         self.assertIn("ZIP isn't in the ZIP table", bad_zip.evidence[0])
         bad_sku = self.store.get_order("20002")
         self.assertEqual(bad_sku.status, NEEDS_YOU)
@@ -196,7 +196,36 @@ class EngineTests(unittest.TestCase):
             self.assertNotIn("Error", order.reason_text + " ".join(order.evidence))
         event = [e for e in self.store.events("20001") if e["kind"] == "NEEDS_YOU"][0]
         self.assertIn("99999", event["data"]["detail"])  # the exception text, for debugging only
+        self.assertIn("Traceback", event["data"]["detail"])
         engine.tick()  # a later tick must not raise either
+
+    def test_unpriceable_for_another_reason_gets_a_neutral_line(self):
+        engine = self.engine()
+        engine.ingest([make_order()])
+        with mock.patch("freight_desk.engine.eligible_quotes", side_effect=ValueError("no rate band")):
+            engine.tick()
+        order = self.store.get_order("10001")
+        self.assertEqual(order.reason_code, "UNPRICEABLE")
+        self.assertEqual(order.evidence[0], "This order couldn't be priced")
+
+    def test_pricing_guard_only_catches_value_errors(self):
+        engine = self.engine()
+        engine.ingest([make_order()])
+        with mock.patch("freight_desk.engine.eligible_quotes", side_effect=RuntimeError("a real bug")):
+            with self.assertRaises(RuntimeError):
+                engine.tick()
+
+    def test_pricing_both_ways_failure_still_queues_the_order(self):
+        engine = self.engine()
+        engine.ingest([make_order(street="500 MAIN ST", city="APPLETON", zip="54911")])
+        with mock.patch.object(Engine, "_priced_both_ways", side_effect=ValueError("bad suggestion")):
+            engine.tick()
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, NEEDS_YOU)
+        self.assertEqual(order.reason_code, "ADDR_NEW_DESTINATION")
+        self.assertEqual(order.options, [])
+        event = [e for e in self.store.events("10001") if e["kind"] == "NEEDS_YOU"][0]
+        self.assertIn("bad suggestion", event["data"]["detail"])
 
     def test_a_rule_crash_queues_that_order_only(self):
         engine = self.engine()
@@ -217,6 +246,10 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(crashed.weight_lb, 1800.0)
         self.assertNotIn("rule blew up", crashed.reason_text + " ".join(crashed.evidence))
         self.assertEqual(self.store.get_order("30002").status, BOOKED)
+        self.assertEqual(crashed.reason_text, "Couldn't finish checking this order")
+        event = [e for e in self.store.events("30001") if e["kind"] == "NEEDS_YOU"][0]
+        self.assertIn("Traceback", event["data"]["detail"])
+        self.assertIn("rule blew up", event["data"]["detail"])
 
     def test_suggestion_for_another_reason_is_left_off(self):
         outcome = CheckOutcome(
@@ -265,7 +298,7 @@ class EngineTests(unittest.TestCase):
 class ReasonTextTests(unittest.TestCase):
     def test_every_failure_code_has_plain_english(self):
         statuses = {name for name, value in vars(models).items() if isinstance(value, str) and value == name}
-        codes = {"COULD_NOT_SETTLE", "FIX_UNDONE"}
+        codes = {"COULD_NOT_SETTLE", engine_module.FIX_UNDONE, engine_module.CHECK_FAILED, engine_module.UNPRICEABLE}
         for module in (address, weight, dates_rules, duplicates, carriers, pricing):
             codes |= {name for name, value in vars(module).items() if isinstance(value, str) and value == name}
         codes -= statuses  # order statuses imported into these modules are not failure codes

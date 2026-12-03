@@ -6,15 +6,16 @@ attention is an order set to NEEDS_YOU (design §1.1).
 from __future__ import annotations
 
 import copy
+import traceback
 from dataclasses import asdict
 from datetime import date, datetime
 from typing import Protocol
 
 from freight_desk import rules
-from freight_desk.carriers import NO_CARRIER, Responses, RoundResult, book_round, eligible_quotes
+from freight_desk.carriers import NO_CAPACITY, Responses, RoundResult, book_round, eligible_quotes
 from freight_desk.cleanup import clean_order
-from freight_desk.intake import REQUIRED_COLUMNS, parse_weight
-from freight_desk.models import BOOKED, DROPPED, NEEDS_YOU, NEW, READY, Fix, Order, Quote
+from freight_desk.intake import REQUIRED_COLUMNS, parse_field, parse_weight
+from freight_desk.models import BOOKED, CANCELLED, DROPPED, HELD, NEEDS_YOU, NEW, READY, Fix, Order, Quote
 from freight_desk.pricing import needs_liftgate, quote
 from freight_desk.reference import Reference
 from freight_desk.rules.address import ADDR_NEW_DESTINATION, ADDR_ZIP_WRONG, ADDRESS_FIELDS
@@ -26,6 +27,8 @@ from freight_desk.store import Store
 FIX_UNDONE = "FIX_UNDONE"
 # A rule raised an error while checking the order; the order is set aside so the others keep moving.
 CHECK_FAILED = "CHECK_FAILED"
+# Pricing raised an error (e.g. a ZIP or product the price tables don't have); the order is set aside.
+UNPRICEABLE = "UNPRICEABLE"
 
 # The one line a person reads for each "Needs you" reason. A raw code is never shown to anyone.
 REASON_TEXT = {
@@ -53,7 +56,8 @@ REASON_TEXT = {
     "DEADLINE_UNREACHABLE": "Can't make the date: no carrier delivers by the due date",
     "COULD_NOT_SETTLE": "Couldn't settle: the fixes kept changing the order",
     FIX_UNDONE: "Automatic fix undone: choose which value is right",
-    CHECK_FAILED: "Couldn't check this order: something in it doesn't fit the reference data",
+    CHECK_FAILED: "Couldn't finish checking this order",
+    UNPRICEABLE: "Can't be priced: part of this order isn't in the price tables",
 }
 GENERIC_REASON = "This order needs a look before it can ship"
 
@@ -64,7 +68,9 @@ FIX = "FIX"
 PRICED = "PRICED"
 OFFERED = "OFFERED"
 DECLINED = "DECLINED"
-# DROPPED, BOOKED and NEEDS_YOU events reuse the status names from models.
+DECISION = "DECISION"
+UNBOOKED = "UNBOOKED"
+# DROPPED, BOOKED, NEEDS_YOU, HELD and CANCELLED events reuse the status names from models.
 
 # Option labels for reasons that are priced both ways.
 AS_ORDERED = "As ordered"
@@ -84,7 +90,23 @@ FIELD_LABELS = {
     "ship_date": "ship date",
     "due_date": "due date",
     "status": "status",
+    "state": "state",
+    "school_name": "school name",
+    "order_value_usd": "order value",
+    "arrival_time": "arrival time",
 }
+
+# What a coordinator is told when an edited value can't be read.
+EDIT_HINTS = {
+    "pallets": "Pallets must be a whole number, like 3",
+    "weight_lb": "Weight must be a number of pounds, like 1800 or 1,800 lb",
+    "order_value_usd": "Order value must be a dollar amount, like 2400 or $2,400",
+    "ship_date": "The ship date must be a date, like 2026-08-03 or 8/3/2026",
+    "due_date": "The due date must be a date, like 2026-08-20 or 8/20/2026",
+}
+
+# Statuses no coordinator action can change.
+CLOSED = {CANCELLED: "This order is cancelled", DROPPED: "This order was dropped as an identical copy"}
 
 
 class Clock(Protocol):
@@ -168,63 +190,75 @@ class Engine:
         """Check every NEW order, book every READY one in a single hardest-first round, and count the results."""
         now = self.clock.now()
         counts = {"processed": 0, "booked": 0, "needs_you": 0}
-        weight_fixed: set[str] = set()  # order_ids whose weight was corrected in this tick
-
         for order in self.store.orders(NEW):
             counts["processed"] += 1
-            try:
-                outcome = run_order_checks(order, self._context(order))
-            except Exception as exc:  # one broken order must never stop the rest of the tick
-                order = self.store.get_order(order.order_id)  # drop any half-applied change
-                self._to_needs_you(order, CHECK_FAILED, "The order checks stopped partway through this order",
-                                   detail=repr(exc))
+            if self._check_one(order, now) == NEEDS_YOU:
                 counts["needs_you"] += 1
-                continue
-            if order.status != DROPPED and not outcome.unresolved:
-                order.status = READY
-                self._clear_queue_fields(order)
-            self.store.save_order(order)
-            self._log_fixes(order, outcome.fixes, now)
-            if any(fix.field == "weight_lb" for fix in outcome.fixes):
-                weight_fixed.add(order.order_id)
-            if order.status == DROPPED:
-                self.store.add_event(order.order_id, now, DROPPED,
-                                     "Dropped: an identical copy of an earlier order with this PO number")
-            elif outcome.unresolved:
-                first, *rest = outcome.unresolved
-                suggestion = outcome.suggestion
-                if suggestion is not None and suggestion.code != first.code:
-                    suggestion = None  # a suggestion for a different problem would answer the wrong question
-                self._to_needs_you(order, first.code, first.message, [f.message for f in rest], suggestion)
-                counts["needs_you"] += 1
+        booked, queued = self._book_ready(self.store.orders(READY), now)
+        counts["booked"] += booked
+        counts["needs_you"] += queued
+        return counts
 
+    def _check_one(self, order: Order, now: datetime) -> str:
+        """Run the order checks on one NEW order, save and log the outcome, and return its new status."""
+        try:
+            outcome = run_order_checks(order, self._context(order))
+        except Exception:  # one broken order must never stop the rest of the tick
+            order = self.store.get_order(order.order_id)  # drop any half-applied change
+            self._to_needs_you(order, CHECK_FAILED, "The order checks stopped partway through this order",
+                               detail=traceback.format_exc())
+            return NEEDS_YOU
+        if order.status != DROPPED and not outcome.unresolved:
+            order.status = READY
+            self._clear_queue_fields(order)
+        self.store.save_order(order)
+        self._log_fixes(order, outcome.fixes, now)
+        if order.status == DROPPED:
+            self.store.add_event(order.order_id, now, DROPPED,
+                                 "Dropped: an identical copy of an earlier order with this PO number")
+        elif outcome.unresolved:
+            first, *rest = outcome.unresolved
+            suggestion = outcome.suggestion
+            if suggestion is not None and suggestion.code != first.code:
+                suggestion = None  # a suggestion for a different problem would answer the wrong question
+            self._to_needs_you(order, first.code, first.message, [f.message for f in rest], suggestion)
+        return order.status
+
+    def _book_ready(self, orders: list[Order], now: datetime) -> tuple[int, int]:
+        """Book READY orders in one hardest-first round (unpriceable ones go to "Needs you"); return (booked, queued)."""
+        booked = queued = 0
         ready = []
-        for order in self.store.orders(READY):
+        for order in orders:
             problem = self._pricing_problem(order)
             if problem is None:
                 ready.append(order)
             else:
                 line, detail = problem
-                self._to_needs_you(order, NO_CARRIER, line, options=[], detail=detail)
-                counts["needs_you"] += 1
-        if ready:
-            by_id = {order.order_id: order for order in ready}
-            for result in book_round(ready, self._context(), self.store, self.responses):
-                order = by_id[result.order_id]
-                if result.outcome == BOOKED:
-                    self._book(order, result, result.order_id in weight_fixed, now)
-                    counts["booked"] += 1
-                else:
-                    self._queue_unbooked(order, result, now)
-                    counts["needs_you"] += 1
-        return counts
+                self._to_needs_you(order, UNPRICEABLE, line, options=[], detail=detail)
+                queued += 1
+        if not ready:
+            return booked, queued
+        by_id = {order.order_id: order for order in ready}
+        for result in book_round(ready, self._context(), self.store, self.responses):
+            order = by_id[result.order_id]
+            if result.outcome == BOOKED:
+                self._book(order, result, self._weight_was_fixed(order.order_id), now)
+                booked += 1
+            else:
+                self._queue_unbooked(order, result, now)
+                queued += 1
+        return booked, queued
+
+    def _weight_was_fixed(self, order_id: str) -> bool:
+        """Tell whether the order's weight carries an automatic fix that hasn't been undone."""
+        return any(fix["field"] == "weight_lb" for fix in self.store.fixes(order_id, include_undone=False))
 
     def _pricing_problem(self, order: Order) -> tuple[str, str] | None:
-        """Try pricing the order; return a plain line and the error text when it can't be priced, else None."""
+        """Try pricing the order; return a plain line and the error's traceback when it can't be priced, else None."""
         try:
             eligible_quotes(order, self._context(), self.store)
-        except Exception as exc:  # booking prices every READY order, so one unpriceable order would stop them all
-            return self._unpriceable_line(order), repr(exc)
+        except ValueError:  # booking prices every READY order, so one unpriceable order would stop them all
+            return self._unpriceable_line(order), traceback.format_exc()
         return None
 
     def _unpriceable_line(self, order: Order) -> str:
@@ -237,7 +271,7 @@ class Engine:
             return "This order can't be priced without a weight"
         if order.ship_date is None or order.due_date is None:
             return "This order can't be priced without a ship date and a due date"
-        return "This order can't be priced: no rate fits its distance and freight class"
+        return "This order couldn't be priced"
 
     # ---------------------------------------------------------------- the order checks
 
@@ -300,7 +334,12 @@ class Engine:
         order.evidence = [text, *(evidence or [])]
         order.suggestion = asdict(suggestion) if suggestion is not None else None
         if options is None:
-            options = self._priced_both_ways(order, suggestion) if code in PRICED_BOTH_WAYS else []
+            options = []
+            if code in PRICED_BOTH_WAYS:
+                try:
+                    options = self._priced_both_ways(order, suggestion)
+                except ValueError:  # the order still reaches the queue, just without prices
+                    detail = "\n".join(filter(None, [detail, traceback.format_exc()]))
         order.options = options
         self.store.save_order(order)
         data = {"reason_code": code, "evidence": order.evidence}
@@ -467,3 +506,234 @@ class Engine:
             excluded = {}
         lines = [f"{self._carrier_name(c)}: {reason_text(r) if r in REASON_TEXT else r}" for c, r in excluded.items()]
         return lines or ["No carrier passes the limits for this order"]
+
+    # ---------------------------------------------------------------- the coordinator's actions (design §8)
+
+    def accept_suggestion(self, order_id: str) -> None:
+        """Apply the order's suggested fix as the coordinator approved it and send the order back through the loop."""
+        order = self._open(order_id)
+        if not order.suggestion:
+            raise ValueError("This order has no suggested fix")
+        fix = Fix(**order.suggestion)
+        label = FIELD_LABELS.get(fix.field, fix.field)
+        self._decide(order, "accept_suggestion",
+                     f"Used the suggested {label}: {_show(fix.before)} → {_show(fix.after)}",
+                     {"code": fix.code, "field": fix.field, "before": fix.before, "after": fix.after})
+        rules.apply_fix(order, fix)
+        order.suggestion = None
+        self._reprocess(order)
+
+    def confirm(self, order_id: str, code: str) -> None:
+        """OK the order as entered for one problem code (e.g. a new destination) and send it back through the loop."""
+        order = self._open(order_id)
+        if not code:
+            raise ValueError("Say which problem is OK as entered")
+        self._decide(order, "confirm", f"OK as entered: {reason_text(code)}", {"code": code})
+        order.confirmed.add(code)
+        self._reprocess(order)
+
+    def edit_field(self, order_id: str, field: str, raw: str) -> None:
+        """Set one field from typed text, read exactly as intake reads it, and send the order back through the loop."""
+        order = self._open(order_id)
+        if field == "po_number":
+            raise ValueError("The PO number can't be changed: cancel this order and bring it in again")
+        value = parse_field(field, raw)  # an unknown field raises ValueError
+        label = FIELD_LABELS.get(field, field)
+        if value is None or value == "":
+            raise ValueError(EDIT_HINTS.get(field, f"The {label} can't be blank"))
+        before = getattr(order, field)
+        setattr(order, field, value)
+        clean_order(order)  # the same clean-up an arriving order gets
+        after = getattr(order, field)
+        self._decide(order, "edit_field", f"Changed the {label}: {_show(before)} → {_show(after)}",
+                     {"field": field, "before": before, "after": after})
+        self._reprocess(order)
+
+    def choose_carrier(self, order_id: str, carrier_id: str) -> None:
+        """Book the order with the carrier the coordinator picked, at its current price even above the cap; a full carrier raises ValueError."""
+        order = self._open(order_id)
+        if order.status == BOOKED:
+            raise ValueError("This order is already booked")
+        carrier = next((c for c in self.ref.carriers if c.carrier_id == carrier_id), None)
+        if carrier is None:
+            raise ValueError(f"There is no carrier {carrier_id}")
+        name = self._carrier_name(carrier_id)
+        ctx = self._context()
+        try:
+            eligible, excluded = eligible_quotes(order, ctx, self.store)
+            q = quote(order, carrier, ctx)
+        except ValueError as exc:
+            raise ValueError(self._unpriceable_line(order)) from exc
+        reason = excluded.get(carrier_id)
+        if reason == NO_CAPACITY:
+            raise ValueError("carrier full")
+        if reason is not None and reason != q.problem:  # only a late schedule is the coordinator's call to accept
+            raise ValueError(f"{name} can't take this order: {reason}")
+
+        benchmark = min((e.price for e in eligible), default=None)
+        cap = self._cap(benchmark)
+        detail = f"Chose {name} at {_money(q.price)}"
+        data = {"carrier_id": carrier_id, "price": q.price, "benchmark": benchmark, "cap": cap}
+        if cap is not None and q.price > cap:
+            over = round(q.price - cap, 2)
+            detail += f", over the price cap by {_money(over)}"
+            data["over_cap"] = over
+        if not q.workable:
+            due = order.due_date.isoformat() if order.due_date else "(blank)"
+            detail += f"; it arrives {q.delivery_date.isoformat()}, after the due date {due}"
+        self._decide(order, "choose_carrier", detail, data)
+        self.store.take(carrier_id, q.ship_date)
+        result = RoundResult(order.po_number, BOOKED, q, benchmark, order_id=order.order_id)
+        self._book(order, result, self._weight_was_fixed(order.order_id), self.clock.now())
+
+    def hold(self, order_id: str) -> None:
+        """Put the order on hold so the loop leaves it alone (a booking is cancelled and its slot given back)."""
+        order = self._open(order_id)
+        if order.status == HELD:
+            raise ValueError("This order is already on hold")
+        now = self.clock.now()
+        self._decide(order, "hold", "Put the order on hold")
+        if order.status == BOOKED:
+            self._unbook(order, now)
+        order.status = HELD
+        self.store.save_order(order)
+        self.store.add_event(order.order_id, now, HELD, "On hold")
+
+    def release(self, order_id: str) -> None:
+        """Take the order off hold and send it back through the loop."""
+        order = self._open(order_id)
+        if order.status != HELD:
+            raise ValueError("This order isn't on hold")
+        self._decide(order, "release", "Took the order off hold")
+        self._reprocess(order)
+
+    def cancel(self, order_id: str) -> None:
+        """Cancel the order for good, cancelling its booking and giving the carrier's slot back."""
+        order = self._open(order_id)
+        now = self.clock.now()
+        self._decide(order, "cancel", "Cancelled the order")
+        if order.status == BOOKED:
+            self._unbook(order, now)
+        order.status = CANCELLED
+        self.store.save_order(order)
+        self.store.add_event(order.order_id, now, CANCELLED, "Cancelled")
+
+    def undo_fix(self, order_id: str, fix_id: int) -> None:
+        """Put back the value an automatic fix replaced, block that fix for this order and queue it showing both values."""
+        order = self._open(order_id)
+        fix = next((f for f in self.store.fixes(order_id) if f["id"] == fix_id), None)
+        if fix is None:
+            raise ValueError("This order has no such automatic fix")
+        if fix["undone"]:
+            raise ValueError("This fix has already been undone")
+        now = self.clock.now()
+        field, before, after = fix["field"], fix["before"], fix["after"]
+        label = FIELD_LABELS.get(field, field)
+        self._decide(order, "undo_fix",
+                     f"Undid the automatic fix to the {label}: back to {_show(before)} from {_show(after)}",
+                     {"fix_id": fix_id, "code": fix["code"], "field": field, "before": before, "after": after})
+        if order.status == BOOKED:
+            self._unbook(order, now)
+        undone = Fix(fix["code"], field, after, before, list(fix["evidence"]))
+        rules.apply_fix(order, undone)  # writes the old value back (all four parts for an address)
+        order.blocked_fixes.add(fix["code"])
+        self.store.mark_fix_undone(fix_id)
+        offer_again = Fix(fix["code"], field, before, after, list(fix["evidence"]))
+        self._to_needs_you(order, FIX_UNDONE, f"The automatic fix to the {label} was undone",
+                           [f"Before the fix: {_show(before)}", f"The fix had changed it to: {_show(after)}"],
+                           offer_again)
+
+    def options_for(self, order_id: str) -> list[dict]:
+        """Return the choices that fit the order, recommended first, each {"label", "action", "args"} (+ "primary")."""
+        order = self.store.get_order(order_id)
+        if order is None:
+            raise KeyError(f"No order {order_id}")
+        if order.status in CLOSED:
+            return []
+        choices = []
+        if order.status == HELD:
+            choices.append(_choice("Release", "release"))
+        elif order.status == NEEDS_YOU:
+            choices.extend(self._queue_choices(order))
+        choices.append(_choice("Edit a field…", "edit_field"))
+        if order.status != HELD:
+            choices.append(_choice("Hold", "hold"))
+        choices.append(_choice("Cancel", "cancel"))
+        if order.status in (NEEDS_YOU, HELD):
+            choices[0]["primary"] = True
+        return choices
+
+    def _queue_choices(self, order: Order) -> list[dict]:
+        """Return the choices a "Needs you" reason offers, recommended first (edit, hold and cancel come later)."""
+        code, suggestion = order.reason_code, order.suggestion
+        if code == FIX_UNDONE and suggestion:
+            label = FIELD_LABELS.get(suggestion["field"], suggestion["field"])
+            return [
+                _choice(f"Keep the {label} as {_show(suggestion['before'])}", "confirm", code=suggestion["code"]),
+                _choice(f"Use the fixed {label}, {_show(suggestion['after'])}", "accept_suggestion"),
+            ]
+        if code == ADDR_NEW_DESTINATION:
+            choices = [_choice("Book as ordered", "confirm", code=code)]
+            if suggestion:
+                choices.append(_choice("Use suggested address", "accept_suggestion"))
+            return choices
+        choices = [_choice("Use suggested fix", "accept_suggestion")] if suggestion else []
+        if code == ADDR_ZIP_WRONG:
+            if any(o.get("label") == AS_ORDERED and o.get("price") is not None for o in order.options):
+                choices.append(_choice("Book as ordered", "confirm", code=code))
+            return choices
+        for option in order.options:
+            if option.get("carrier_id") and option.get("price") is not None:
+                label = f"Book {option['carrier_name']} {_money(option['price'])}"
+                choices.append(_choice(label, "choose_carrier", carrier_id=option["carrier_id"]))
+        return choices
+
+    def _open(self, order_id: str) -> Order:
+        """Load an order a coordinator may act on; an unknown order raises KeyError, a cancelled or dropped one ValueError."""
+        order = self.store.get_order(order_id)
+        if order is None:
+            raise KeyError(f"No order {order_id}")
+        if order.status in CLOSED:
+            raise ValueError(CLOSED[order.status])
+        return order
+
+    def _decide(self, order: Order, action: str, detail: str, data: dict | None = None) -> None:
+        """Record who did what to the order and why, as a decision row and a DECISION event."""
+        who = self.settings.coordinator_name
+        now = self.clock.now()
+        self.store.add_decision(order.order_id, now, who, action, detail)
+        self.store.add_event(order.order_id, now, DECISION, f"{who}: {detail}",
+                             {"action": action, "who": who, **(data or {})})
+
+    def _reprocess(self, order: Order) -> None:
+        """Send one order straight back through the checks and, if it passes, a booking round of its own."""
+        now = self.clock.now()
+        if order.status == BOOKED:
+            self._unbook(order, now)  # the loop books it again on the new data
+        order.status = NEW
+        self.store.save_order(order)
+        if self._check_one(order, now) == READY:
+            self._book_ready([order], now)
+
+    def _unbook(self, order: Order, now: datetime) -> None:
+        """Cancel the order's booking, give the carrier's slot back and clear the booking from the order (caller saves)."""
+        booking = next((b for b in self.store.bookings() if b["order_id"] == order.order_id), None)
+        if booking is not None:
+            self.store.remove_booking(order.order_id)
+            self.store.give_back(booking["carrier_id"], booking["ship_date"])
+            self.store.add_event(
+                order.order_id, now, UNBOOKED,
+                f"Booking with {self._carrier_name(booking['carrier_id'])} cancelled; "
+                f"its slot on {booking['ship_date'].isoformat()} was given back",
+                {"carrier_id": booking["carrier_id"], "ship_date": booking["ship_date"]},
+            )
+        order.carrier_id = None
+        order.price = None
+        order.benchmark = None
+        order.delivery_date = None
+        order.entered_price = None
+
+
+def _choice(label: str, action: str, **args: str) -> dict:
+    """Build one queue choice: the button text, the Engine method to call and its keyword arguments after order_id."""
+    return {"label": label, "action": action, "args": args}

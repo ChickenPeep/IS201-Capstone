@@ -77,26 +77,48 @@ def _pallets(raw: str) -> int | None:
     return int(value)
 
 
+def _text(raw: str) -> str:
+    """Read a text cell with the surrounding spaces removed."""
+    return raw.strip()
+
+
+def _code(raw: str) -> str:
+    """Read a code cell (PO number, SKU) trimmed and uppercased."""
+    return raw.strip().upper()
+
+
+# How each column's raw text becomes an order value; a cell that can't be read becomes None.
+_PARSERS = {
+    "po_number": _code,
+    "customer_id": _text,
+    "school_name": _text,
+    "street": _text,
+    "city": _text,
+    "state": _text,
+    "zip": _text,
+    "sku": _code,
+    "pallets": _pallets,
+    "weight_lb": _weight,
+    "order_value_usd": _money,
+    "ship_date": parse_date,
+    "due_date": parse_date,
+    "arrival_time": _text,
+}
+
+
+def parse_field(field: str, raw: object) -> object:
+    """Read one cell of raw text for this column exactly as intake does (None when unreadable); an unknown column raises ValueError."""
+    parser = _PARSERS.get(field)
+    if parser is None:
+        raise ValueError(f"Unknown order field: {field!r}")
+    return parser("" if raw is None else str(raw))
+
+
 def _order_from_row(row: dict[str, str]) -> Order:
     """Build one Order from a row of raw text, keeping that text in order.entered."""
     entered = {name: row[name] for name in REQUIRED_COLUMNS}
-    return Order(
-        po_number=row["po_number"].strip().upper(),
-        customer_id=row["customer_id"].strip(),
-        school_name=row["school_name"].strip(),
-        street=row["street"].strip(),
-        city=row["city"].strip(),
-        state=row["state"].strip(),
-        zip=row["zip"].strip(),
-        sku=row["sku"].strip().upper(),
-        pallets=_pallets(row["pallets"]),
-        weight_lb=_weight(row["weight_lb"]),
-        order_value_usd=_money(row["order_value_usd"]),
-        ship_date=parse_date(row["ship_date"]),
-        due_date=parse_date(row["due_date"]),
-        arrival_time=row["arrival_time"].strip(),
-        entered=entered,
-    )
+    values = {name: parse_field(name, row[name]) for name in REQUIRED_COLUMNS}
+    return Order(**values, entered=entered)
 
 
 def read_order_file(path: Path) -> IntakeResult:
