@@ -33,6 +33,11 @@ class ReadableTests(unittest.TestCase):
                          "product list: PAP-100 is 900 lb per pallet of FUR-310")
         self.assertEqual(wording.readable("one LTL truck, PO 10 and the ZIP", {}), "one LTL truck, PO 10 and the ZIP")
 
+    def test_big_weights_get_thousands_separators(self):
+        self.assertEqual(wording.readable("1050 lb implies 3.5 pallets; 9 pallets implies 2700 lb", {}),
+                         "1,050 lb implies 3.5 pallets; 9 pallets implies 2,700 lb")
+        self.assertEqual(wording.readable("ZIP 54449 and 980 lb", {}), "ZIP 54449 and 980 lb")
+
     def test_iso_dates_and_field_names_are_written_for_people(self):
         self.assertEqual(wording.readable("due 2026-07-28, ships 2026-07-30", {}), "due Jul 28, ships Jul 30")
         self.assertEqual(wording.readable("arrival_time, pallets, weight_lb", {}), "arrival time, pallets, weight")

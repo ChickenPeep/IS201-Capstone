@@ -50,10 +50,13 @@ class QueueView(tk.Frame):
         self.list.pack_propagate(False)
         self.panel_card = widgets.Card(self.body, padding=24)
         self.panel_card.pack(side="left", fill="both", expand=True, padx=(24, 0))
-        self.footer = parts.frame(self.panel_card.body)
-        self.footer.pack(side="bottom", fill="x")
         self.panel = parts.ScrollFrame(self.panel_card.body)
-        self.panel.pack(fill="both", expand=True, pady=(0, 4))
+        self.panel.pack(fill="both", expand=True, pady=(0, 16))
+        self.footer = parts.frame(self.panel_card.body)  # the choices: right under the facts, or pinned when they scroll
+        self.footer.pack(fill="x")
+        self.panel_card.body.bind("<Configure>", lambda _e: self._fit_panel(), add="+")
+        self.panel.inner.bind("<Configure>", lambda _e: self._fit_panel(), add="+")
+        self._panel_fits: bool | None = None
 
         self.empty = parts.frame(self)
         self._build_empty()
@@ -216,6 +219,19 @@ class QueueView(tk.Frame):
             return
         index = self.order_ids.index(self.selected) if self.selected in self.order_ids else -1
         self.select(self.order_ids[max(0, min(len(self.order_ids) - 1, index + step))], focus_list=True)
+
+    def _fit_panel(self) -> None:
+        """Put the choices right under the facts when everything fits, else pin them under a scrolling panel."""
+        space = self.panel_card.body.winfo_height() - self.footer.winfo_reqheight() - 16
+        needed = self.panel.inner.winfo_reqheight()
+        fits = needed <= space
+        if fits:
+            self.panel.canvas.configure(height=max(1, needed))
+        if fits != self._panel_fits:
+            self._panel_fits = fits
+            self.panel.pack_configure(expand=not fits, fill="x" if fits else "both")
+            if not fits:
+                self.panel.canvas.configure(height=1)
 
     def _clear_panel(self) -> None:
         """Empty the decision panel."""

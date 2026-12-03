@@ -79,14 +79,16 @@ def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets
     body = tile.body
     if make_button is not None:
         make_button(body).pack(side="bottom", anchor="w", pady=(12, 0))
-    label(body, card["label"], kind="caption", tone="muted", bold=True, wrap=True).pack(fill="x")
+    top = parts.Flow(body, gap=SPACE)  # the name, and the recommendation beside it (or under it when narrow)
+    top.pack(fill="x")
+    top.add(label(top, card["label"], kind="caption", tone="muted", bold=True))
+    if note:
+        top.add(label(top, note, kind="caption", tone="accent", bold=True))
     label(body, card["price"], kind="title").pack(fill="x", pady=(4, 0))
     if card["detail"]:
         label(body, card["detail"], kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(4, 0))
     for flag in card["flags"]:
         label(body, flag, kind="caption", tone="danger", wrap=True).pack(fill="x", pady=(4, 0))
-    if note:
-        label(body, note, kind="caption", tone="accent", bold=True, wrap=True).pack(fill="x", pady=(4, 0))
     return tile
 
 
@@ -152,9 +154,11 @@ def _header(parent: tk.Misc, desk, order, today: date, names: dict, compared: bo
           wrap=True).pack(fill="x", pady=(4, 0))
     parts.rule(parent).pack(fill="x", pady=16)
     label(parent, order.reason_text, kind="section", wrap=True).pack(fill="x")
-    if not compared:  # a duplicate's comparison table already says which fields differ
-        _bullets(parent, wording.evidence_lines(order, names))
-    label(parent, _ship_line(desk, order), kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(12, 0))
+    evidence = [] if compared else wording.evidence_lines(order, names)  # a duplicate's table says what differs
+    _bullets(parent, evidence)
+    address = fmt.address_text(order.street, order.city, order.state, order.zip)
+    if desk.ship_to(order) is not None or not any(address in line for line in evidence):  # never said twice
+        label(parent, _ship_line(desk, order), kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(12, 0))
 
 
 def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], today: date, on_option) -> dict:

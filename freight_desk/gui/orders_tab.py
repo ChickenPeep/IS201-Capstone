@@ -87,14 +87,16 @@ class OrdersView(tk.Frame):
         self._search_job = self.after(150, self._search_now)
 
     def _search_now(self) -> None:
-        """Run the pending search."""
+        """Run the pending search, showing its results from the top."""
         self._search_job = None
         self.refresh()
+        self.list.yview_moveto(0)
 
     def _pick_filter(self, index: int) -> None:
         """Filter the list to one status (or all)."""
         self.status_filter = fmt.STATUS_FILTERS[index][1]
         self.refresh()
+        self.list.yview_moveto(0)
 
     def refresh(self) -> None:
         """Redraw the list from the store and the detail when the selected order has changed."""
@@ -107,6 +109,7 @@ class OrdersView(tk.Frame):
         shown.sort(key=lambda o: (o.due_date is None, o.due_date, o.order_id))
         self.count_label.configure(text=f"{len(shown):,} shown · soonest due first" if shown else "")
         self.list.set_orders(shown, desk.clock.today, self.selected)  # one repaint; an order filtered out is unselected
+        self.selected = self.list.selected  # so the detail never shows an order the list no longer does
         self._render_detail()
 
     def show_order(self, order_id: str) -> None:

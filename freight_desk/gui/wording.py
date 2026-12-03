@@ -59,6 +59,7 @@ def readable(text: str, names: dict[str, str]) -> str:
     text = re.sub(r"\b(C\d{3}) ", lambda m: "" if text[m.end():].startswith(names.get(m.group(1), "\0")) else m.group(0),
                   text)
     text = _SNAKE.sub(lambda m: _FIELD_WORDS.get(m.group(1), m.group(1).replace("_", " ")), text)
+    text = re.sub(r"(?<![\d.,])(\d{4,})(?= lb\b)", lambda m: f"{int(m.group(1)):,}", text)
     return _CAPS_WORD.sub(_title_word, text)
 
 

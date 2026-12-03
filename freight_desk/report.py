@@ -411,7 +411,7 @@ def build_chart_figure(store: Store, settings: Settings | None = None, ink: dict
     ax.grid(axis="x", color=ink["grid"], linewidth=0.8)
     ax.set_axisbelow(True)
     handles = [Patch(color=fixed_color, label=FIXED), Patch(color=set_aside_color, label=SET_ASIDE)]
-    legend = ax.legend(handles=handles, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, frameon=False,
+    legend = ax.legend(handles=handles, loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2, frameon=False,
                        fontsize=10, handlelength=1.2, borderaxespad=0.3, labelcolor=text)
     if font:
         for item in [*ax.get_xticklabels(), *ax.get_yticklabels(), *ax.texts, *legend.get_texts(), ax.xaxis.label]:

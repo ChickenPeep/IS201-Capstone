@@ -286,6 +286,23 @@ class WindowSmokeTests(unittest.TestCase):
         shown = [o.order_id for o in self.window.orders.list.orders]
         self.assertEqual(sorted(shown), sorted(booked))
 
+    def test_a_search_that_hides_the_selected_order_clears_the_detail_and_starts_at_the_top(self):
+        for _ in range(12):
+            self.window.demo_tick()
+        orders = self.window.orders
+        self.window.show("orders")
+        self._pump()
+        last = next(o.order_id for o in reversed(orders.list.orders) if o.carrier_id != "FOXV")
+        orders.list.select(last)
+        self._pump()
+        self.assertGreater(orders.list.yview()[0], 0)
+        orders.search_var.set("Fox Valley")
+        orders._search_now()
+        self._pump()
+        self.assertNotIn(last, [o.order_id for o in orders.list.orders])
+        self.assertIsNone(orders.selected)
+        self.assertEqual(orders.list.yview()[0], 0.0)
+
     def test_the_order_list_redraws_once_per_refresh_and_hover_repaints_two_rows(self):
         for _ in range(6):
             self.window.demo_tick()
