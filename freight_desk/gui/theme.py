@@ -50,6 +50,11 @@ def _reset() -> None:
     _active.update(_INITIAL_ACTIVE)
 
 
+def active_name() -> str:
+    """Return the name of the preset apply() last used, so widgets can read the live colors."""
+    return _active["name"]
+
+
 def get(name: str) -> dict:
     """Return a copy of the named preset, or of the dispatch preset when the name is unknown."""
     return dict(PRESETS.get(name, PRESETS[DEFAULT]))

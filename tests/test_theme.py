@@ -135,6 +135,10 @@ class FontTests(unittest.TestCase):
         finally:
             theme._reset()
 
+    def test_active_name_defaults_to_dispatch(self):
+        theme._reset()
+        self.assertEqual(theme.active_name(), "dispatch")
+
     def test_reset_restores_initial_state(self):
         theme._active.update(name="night", family="X", mono="Y")
         theme._reset()
