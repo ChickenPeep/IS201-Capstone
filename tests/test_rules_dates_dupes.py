@@ -201,6 +201,20 @@ class DuplicateRuleTests(unittest.TestCase):
         self.assertEqual(order.status, DROPPED)
         self.assertEqual(codes(outcome.fixes), ["DUPLICATE_PO"])
 
+    def test_a_resent_copy_that_only_arrived_later_is_dropped(self):
+        earlier, order = self.orders(entered_row(), entered_row(arrival_time="10:45"))
+        outcome = run_order_checks(order, self.ctx_with(earlier))
+        self.assertEqual(codes(outcome.fixes), ["DUPLICATE_PO"])
+        self.assertEqual(order.status, DROPPED)
+        self.assertIn("13 fields compared", " ".join(outcome.fixes[0].evidence))  # 14 columns less arrival time
+
+    def test_a_later_copy_with_other_changes_is_still_set_aside_without_naming_its_arrival(self):
+        earlier, order = self.orders(entered_row(), entered_row(arrival_time="10:45", weight_lb="1900"))
+        order.weight_lb = 1900.0
+        [failure] = duplicates.check(order, self.ctx_with(earlier))
+        self.assertIn("weight_lb", failure.message)
+        self.assertNotIn("arrival_time", failure.message)
+
     def test_no_earlier_order_is_not_a_duplicate(self):
         order = make_order(po_number="10482", entered=entered_row())
         outcome = run_order_checks(order, make_ctx())

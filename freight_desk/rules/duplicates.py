@@ -10,15 +10,23 @@ if TYPE_CHECKING:
 
 DUPLICATE_PO = "DUPLICATE_PO"
 
+# Not part of what was ordered: a PO sent again later arrives at a different time but is the same order.
+NOT_COMPARED = {"arrival_time"}
+
 
 def _same_text(value: object) -> str:
     """Return entered text with case and extra whitespace removed, so ' 10482' and '10482' compare equal."""
     return " ".join(str(value).split()).casefold()
 
 
+def _compared_fields(earlier: Order, order: Order) -> list[str]:
+    """List the entered fields two copies of a PO are compared on: everything but when each one arrived."""
+    return sorted((set(earlier.entered) | set(order.entered)) - NOT_COMPARED)
+
+
 def _differing_fields(earlier: Order, order: Order) -> list[str]:
-    """List the entered fields whose text differs between two orders, ignoring whitespace and case."""
-    names = sorted(set(earlier.entered) | set(order.entered))
+    """List the entered fields whose text differs between two orders, ignoring whitespace, case and arrival time."""
+    names = _compared_fields(earlier, order)
     return [
         name for name in names
         if _same_text(earlier.entered.get(name, "")) != _same_text(order.entered.get(name, ""))
@@ -50,12 +58,12 @@ def fix(order: Order, failure: Failure, ctx: Context) -> Fix | None:
     earlier = ctx.existing(order.po_number)
     if earlier is None or _differing_fields(earlier, order):
         return None
-    compared = len(set(earlier.entered) | set(order.entered))
+    compared = len(_compared_fields(earlier, order))
     return Fix(
         DUPLICATE_PO, "status", order.status, DROPPED,
         [
             f"database: PO {earlier.po_number} is already there (status {earlier.status})",
-            f"every entered field of this copy matches that order, ignoring spaces and capital letters "
-            f"({compared} fields compared), so the copy is dropped",
+            f"every entered field of this copy matches that order, ignoring spaces, capital letters and the "
+            f"time it arrived ({compared} fields compared), so the copy is dropped",
         ],
     )
