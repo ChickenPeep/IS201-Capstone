@@ -100,6 +100,21 @@ class ModelTests(unittest.TestCase):
         restored = Order.from_dict(json.loads(json.dumps(order.to_dict())))
         self.assertEqual(restored, order)
 
+    def test_order_id_defaults_empty_and_round_trips(self):
+        order = Order(
+            po_number="PO-3", customer_id="C2", school_name="S", street="1 A St",
+            city="Oshkosh", state="WI", zip="54901", sku="X", pallets=None,
+            weight_lb=None, order_value_usd=None, ship_date=None, due_date=None,
+            arrival_time="08:00",
+        )
+        self.assertEqual(order.order_id, "")
+        order.order_id = "PO-3#2"
+        data = json.loads(json.dumps(order.to_dict()))
+        self.assertEqual(data["order_id"], "PO-3#2")
+        self.assertEqual(Order.from_dict(data).order_id, "PO-3#2")
+        del data["order_id"]
+        self.assertEqual(Order.from_dict(data).order_id, "")
+
 
 class DateTests(unittest.TestCase):
     def test_business_days(self):

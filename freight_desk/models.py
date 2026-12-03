@@ -138,6 +138,7 @@ class Order:
     benchmark: float | None = None
     entered_price: float | None = None
     delivery_date: date | None = None
+    order_id: str = ""  # the store's key: the PO, or "<PO>#2", "<PO>#3" for later copies of the same PO
 
     def to_dict(self) -> dict:
         """Return the order as a JSON-safe dict (dates as ISO strings, sets as sorted lists)."""
