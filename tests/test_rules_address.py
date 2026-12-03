@@ -163,6 +163,22 @@ class AddressRuleTests(unittest.TestCase):
         self.assertEqual(codes(outcome.unresolved), ["ADDR_NEW_DESTINATION"])
         self.assertEqual(order.street, "4100 E WASHINGTON AVE STE 4")
 
+    def test_different_house_number_is_never_fixed(self):
+        order = make_order(customer_id="C003", school_name="Madison East High School",
+                           street="2224 E WASHINGTON AVE STE 4", city="MADISON", zip="53703")
+        outcome = run_order_checks(order, self.ctx)
+        self.assertEqual(outcome.fixes, [])
+        self.assertEqual(codes(outcome.unresolved), ["ADDR_NEW_DESTINATION"])
+        self.assertEqual(outcome.suggestion.code, "ADDR_NEW_DESTINATION")
+        self.assertEqual(outcome.suggestion.after["street"], "2222 E WASHINGTON AVE")
+        self.assertEqual(order.street, "2224 E WASHINGTON AVE STE 4")
+
+    def test_same_house_number_misspelling_still_fixed(self):
+        order = make_order(street="1200 OKA ST")
+        outcome = run_order_checks(order, self.ctx)
+        self.assertEqual(codes(outcome.fixes), ["ADDR_STREET_MISSPELLED"])
+        self.assertEqual(order.street, "1200 OAK ST")
+
     def test_blocked_fix_gets_no_suggestion(self):
         order = make_order(zip="54910", blocked_fixes={"ADDR_ZIP_WRONG"})
         outcome = run_order_checks(order, self.ctx)

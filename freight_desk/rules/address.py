@@ -324,14 +324,21 @@ def _is_known_address(order: Order, ctx: Context) -> bool:
     return ctx.ref.find_ship_to(order.customer_id, order.street, order.zip) is not None
 
 
+def _house_number(street: str) -> str:
+    """Return the leading house number of a cleaned street (its first word when that starts with a digit), else ''."""
+    words = street.split()
+    return words[0] if words and words[0][0].isdigit() else ""
+
+
 def _street_candidates(order: Order, ctx: Context) -> list[tuple[float, ShipTo]]:
-    """Return the customer's known addresses at this ZIP whose street is close to the order's (units ignored), best first."""
+    """Return known addresses at this ZIP with the same house number and a close street (units ignored), best first."""
     entered = street_base(order.street)
     candidates = []
     for address in ctx.ref.known_addresses(order.customer_id):
-        if normalize_zip(address.zip) != order.zip:
-            continue
-        score = similarity(entered, street_base(address.street))
+        known = street_base(address.street)
+        if normalize_zip(address.zip) != order.zip or _house_number(known) != _house_number(entered):
+            continue  # a different house number may be a real neighbouring building: never "corrected"
+        score = similarity(entered, known)
         if score >= ctx.settings.street_similarity:
             candidates.append((score, address))
     candidates.sort(key=lambda pair: -pair[0])
