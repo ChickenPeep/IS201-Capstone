@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import unittest
 from datetime import date, datetime
+from unittest import mock
 
 from freight_desk import carriers, models, pricing
+from freight_desk import engine as engine_module
 from freight_desk.carriers import AlwaysAccept, MemoryCapacity, book_round
 from freight_desk.engine import REASON_TEXT, Engine, reason_text
-from freight_desk.models import BOOKED, DROPPED, NEEDS_YOU
+from freight_desk.models import BOOKED, DROPPED, NEEDS_YOU, Failure, Fix
+from freight_desk.rules.runner import CheckOutcome
 from freight_desk.rules import address, dates_rules, duplicates, weight
 from freight_desk.settings import Settings
 from freight_desk.store import Store
@@ -170,6 +173,77 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(order.status, NEEDS_YOU)
         self.assertEqual(order.reason_code, "DATES_BACKWARDS")
         self.assertEqual(order.reason_text, REASON_TEXT["DATES_BACKWARDS"])
+
+    def test_unpriceable_order_never_blocks_the_others(self):
+        engine = self.engine()
+        engine.ingest([
+            make_order(),
+            make_order(po_number="20001", zip="99999",
+                       confirmed={"ADDR_ZIP_WRONG", "ADDR_NEW_DESTINATION"}),
+            make_order(po_number="20002", sku="NOPE", confirmed={"SKU_UNKNOWN"}),
+        ])
+        counts = engine.tick()
+        self.assertEqual(counts, {"processed": 3, "booked": 1, "needs_you": 2})
+        self.assertEqual(self.store.get_order("10001").status, BOOKED)
+        bad_zip = self.store.get_order("20001")
+        self.assertEqual(bad_zip.status, NEEDS_YOU)
+        self.assertEqual(bad_zip.reason_code, "NO_CARRIER")
+        self.assertIn("ZIP isn't in the ZIP table", bad_zip.evidence[0])
+        bad_sku = self.store.get_order("20002")
+        self.assertEqual(bad_sku.status, NEEDS_YOU)
+        self.assertIn("product list", bad_sku.evidence[0])
+        for order in (bad_zip, bad_sku):
+            self.assertNotIn("Error", order.reason_text + " ".join(order.evidence))
+        event = [e for e in self.store.events("20001") if e["kind"] == "NEEDS_YOU"][0]
+        self.assertIn("99999", event["data"]["detail"])  # the exception text, for debugging only
+        engine.tick()  # a later tick must not raise either
+
+    def test_a_rule_crash_queues_that_order_only(self):
+        engine = self.engine()
+        engine.ingest([make_order(po_number="30001"), make_order(po_number="30002")])
+        real = engine_module.run_order_checks
+
+        def crash_on_one(order, ctx):
+            if order.po_number == "30001":
+                order.weight_lb = 1.0  # a half-done change must not be kept
+                raise RuntimeError("rule blew up")
+            return real(order, ctx)
+
+        with mock.patch("freight_desk.engine.run_order_checks", side_effect=crash_on_one):
+            counts = engine.tick()
+        self.assertEqual(counts["booked"], 1)
+        crashed = self.store.get_order("30001")
+        self.assertEqual(crashed.status, NEEDS_YOU)
+        self.assertEqual(crashed.weight_lb, 1800.0)
+        self.assertNotIn("rule blew up", crashed.reason_text + " ".join(crashed.evidence))
+        self.assertEqual(self.store.get_order("30002").status, BOOKED)
+
+    def test_suggestion_for_another_reason_is_left_off(self):
+        outcome = CheckOutcome(
+            unresolved=[
+                Failure("ADDR_NEW_DESTINATION", None, "New destination for customer C001"),
+                Failure("WEIGHT_PALLET_MISMATCH", "pallets", "Weight and pallets disagree"),
+            ],
+            suggestion=Fix("WEIGHT_PALLET_MISMATCH", "pallets", 3, 4, ["one", "two"]),
+        )
+        engine = self.engine()
+        engine.ingest([make_order(street="500 MAIN ST", city="APPLETON", zip="54911")])
+        with mock.patch("freight_desk.engine.run_order_checks", return_value=outcome):
+            engine.tick()
+        order = self.store.get_order("10001")
+        self.assertEqual(order.reason_code, "ADDR_NEW_DESTINATION")
+        self.assertIsNone(order.suggestion)
+        self.assertEqual([o["label"] for o in order.options], ["As ordered"])
+
+    def test_unbooked_order_carries_no_entered_price(self):
+        class DeclineAll:
+            def responds(self, po_number, carrier_id):
+                return "decline"
+
+        engine = self.engine(DeclineAll())
+        engine.ingest([make_order(entered_price=999.0)])
+        engine.tick()
+        self.assertIsNone(self.store.get_order("10001").entered_price)
 
     def test_no_carrier_under_cap_lists_priced_options(self):
         class DeclineAll:

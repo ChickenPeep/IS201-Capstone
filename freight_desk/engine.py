@@ -11,7 +11,7 @@ from datetime import date, datetime
 from typing import Protocol
 
 from freight_desk import rules
-from freight_desk.carriers import Responses, RoundResult, book_round, eligible_quotes
+from freight_desk.carriers import NO_CARRIER, Responses, RoundResult, book_round, eligible_quotes
 from freight_desk.cleanup import clean_order
 from freight_desk.intake import REQUIRED_COLUMNS, parse_weight
 from freight_desk.models import BOOKED, DROPPED, NEEDS_YOU, NEW, READY, Fix, Order, Quote
@@ -24,6 +24,8 @@ from freight_desk.store import Store
 
 # A coordinator undid an automatic fix (written by the undo action, Task 11).
 FIX_UNDONE = "FIX_UNDONE"
+# A rule raised an error while checking the order; the order is set aside so the others keep moving.
+CHECK_FAILED = "CHECK_FAILED"
 
 # The one line a person reads for each "Needs you" reason. A raw code is never shown to anyone.
 REASON_TEXT = {
@@ -51,6 +53,7 @@ REASON_TEXT = {
     "DEADLINE_UNREACHABLE": "Can't make the date: no carrier delivers by the due date",
     "COULD_NOT_SETTLE": "Couldn't settle: the fixes kept changing the order",
     FIX_UNDONE: "Automatic fix undone: choose which value is right",
+    CHECK_FAILED: "Couldn't check this order: something in it doesn't fit the reference data",
 }
 GENERIC_REASON = "This order needs a look before it can ship"
 
@@ -169,7 +172,14 @@ class Engine:
 
         for order in self.store.orders(NEW):
             counts["processed"] += 1
-            outcome = run_order_checks(order, self._context(order))
+            try:
+                outcome = run_order_checks(order, self._context(order))
+            except Exception as exc:  # one broken order must never stop the rest of the tick
+                order = self.store.get_order(order.order_id)  # drop any half-applied change
+                self._to_needs_you(order, CHECK_FAILED, "The order checks stopped partway through this order",
+                                   detail=repr(exc))
+                counts["needs_you"] += 1
+                continue
             if order.status != DROPPED and not outcome.unresolved:
                 order.status = READY
                 self._clear_queue_fields(order)
@@ -182,11 +192,21 @@ class Engine:
                                      "Dropped: an identical copy of an earlier order with this PO number")
             elif outcome.unresolved:
                 first, *rest = outcome.unresolved
-                self._to_needs_you(order, first.code, first.message, [f.message for f in rest],
-                                   outcome.suggestion)
+                suggestion = outcome.suggestion
+                if suggestion is not None and suggestion.code != first.code:
+                    suggestion = None  # a suggestion for a different problem would answer the wrong question
+                self._to_needs_you(order, first.code, first.message, [f.message for f in rest], suggestion)
                 counts["needs_you"] += 1
 
-        ready = self.store.orders(READY)
+        ready = []
+        for order in self.store.orders(READY):
+            problem = self._pricing_problem(order)
+            if problem is None:
+                ready.append(order)
+            else:
+                line, detail = problem
+                self._to_needs_you(order, NO_CARRIER, line, options=[], detail=detail)
+                counts["needs_you"] += 1
         if ready:
             by_id = {order.order_id: order for order in ready}
             for result in book_round(ready, self._context(), self.store, self.responses):
@@ -198,6 +218,26 @@ class Engine:
                     self._queue_unbooked(order, result, now)
                     counts["needs_you"] += 1
         return counts
+
+    def _pricing_problem(self, order: Order) -> tuple[str, str] | None:
+        """Try pricing the order; return a plain line and the error text when it can't be priced, else None."""
+        try:
+            eligible_quotes(order, self._context(), self.store)
+        except Exception as exc:  # booking prices every READY order, so one unpriceable order would stop them all
+            return self._unpriceable_line(order), repr(exc)
+        return None
+
+    def _unpriceable_line(self, order: Order) -> str:
+        """Say in plain English which part of the order the reference data can't price."""
+        if order.zip not in self.ref.zips:
+            return "This address can't be priced: the ZIP isn't in the ZIP table"
+        if order.sku not in self.ref.products:
+            return "This product can't be priced: it isn't in the product list"
+        if order.weight_lb is None:
+            return "This order can't be priced without a weight"
+        if order.ship_date is None or order.due_date is None:
+            return "This order can't be priced without a ship date and a due date"
+        return "This order can't be priced: no rate fits its distance and freight class"
 
     # ---------------------------------------------------------------- the order checks
 
@@ -248,8 +288,12 @@ class Engine:
         evidence: list[str] | None = None,
         suggestion: Fix | None = None,
         options: list[dict] | None = None,
+        detail: str | None = None,
     ) -> None:
-        """Set the order aside for the coordinator with a plain reason, evidence lines, a suggestion and priced options."""
+        """Set the order aside for the coordinator with a plain reason, evidence lines, a suggestion and priced options.
+
+        detail is technical text (e.g. an error) kept in the event data for debugging, never shown as the reason.
+        """
         order.status = NEEDS_YOU
         order.reason_code = code
         order.reason_text = reason_text(code)
@@ -259,8 +303,10 @@ class Engine:
             options = self._priced_both_ways(order, suggestion) if code in PRICED_BOTH_WAYS else []
         order.options = options
         self.store.save_order(order)
-        self.store.add_event(order.order_id, self.clock.now(), NEEDS_YOU, f"Needs you: {order.reason_text}",
-                             {"reason_code": code, "evidence": order.evidence})
+        data = {"reason_code": code, "evidence": order.evidence}
+        if detail is not None:
+            data["detail"] = detail
+        self.store.add_event(order.order_id, self.clock.now(), NEEDS_YOU, f"Needs you: {order.reason_text}", data)
 
     def _priced_both_ways(self, order: Order, suggestion: Fix | None) -> list[dict]:
         """Return the cheapest option as ordered and, when there is a suggestion, with it applied."""
@@ -374,13 +420,17 @@ class Engine:
                 continue
             if liftgate and not carrier.liftgate_available:
                 continue
-            q = quote(order, carrier, ctx, weight_lb=entered)
+            try:
+                q = quote(order, carrier, ctx, weight_lb=entered)
+            except ValueError:
+                continue  # a what-if price is never worth failing a booking over
             if carrier.insurance_expires >= q.ship_date and q.workable:
                 prices.append(q.price)
         return min(prices) if prices else None
 
     def _queue_unbooked(self, order: Order, result: RoundResult, now: datetime) -> None:
         """Send an order booking couldn't place to "Needs you", with its declines logged and every option priced."""
+        order.entered_price = None  # only a booked order has a "price error caught"
         self._log_offers(order, result, now)
         cap = self._cap(result.benchmark)
         options = [self._option(q, cap=cap) for q in result.options]
