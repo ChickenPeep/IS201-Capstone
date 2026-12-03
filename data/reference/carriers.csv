@@ -1,0 +1,9 @@
+carrier_id,name,states_served,rate_multiplier,min_charge,fuel_pct,liftgate_available,liftgate_fee,limited_access_fee,max_weight_lb,daily_capacity,on_time_pct,insurance_expires,blocked
+BADG,Badger Freight,WI;MN;IL;IA;MI,1.00,145,0.20,Y,95,75,20000,45,0.94,2027-06-30,N
+DRFT,Driftless Logistics,WI;MN;IA;IL,1.02,150,0.21,Y,92,72,18000,30,0.93,2026-07-15,N
+FOXV,Fox Valley LTL,WI;MI,1.04,140,0.18,Y,90,70,15000,30,0.97,2027-01-31,N
+GLTR,Great Lakes Transit,WI;MN;IL;IA;MI,1.08,165,0.23,Y,100,85,20000,50,0.96,2027-08-31,N
+KETL,Kettle Moraine Freight,WI;IL,0.92,135,0.17,Y,80,70,12000,20,0.86,2027-04-30,Y
+LAKE,Lakeshore Carriers,WI;IL;MI,0.98,150,0.19,Y,85,75,20000,35,0.91,2027-05-31,N
+NWDX,Northwoods Express,WI;MN;MI,0.96,155,0.22,N,0,80,12000,25,0.88,2027-03-31,N
+PRAI,Prairie Line,WI;MN;IA;IL,0.97,160,0.20,Y,88,78,15000,40,0.90,2027-02-28,N

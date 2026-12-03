@@ -1,0 +1,4 @@
+po_number,customer_id,school_name,street,city,state,zip,sku,pallets,order_value_usd,ship_date,due_date,arrival_time
+4700021,C028,Hawthorne High School,2890 BROOKSIDE BLVD,SAINT PAUL,MN,55104,ART-220,9,8000,2026-08-07,2026-08-22,10:05
+4700022,C012,Clearwater Elementary School,9700 BROOKSIDE BLVD,KENOSHA,WI,53144,LIB-260,8,4000,2026-08-03,2026-08-16,11:01
+4700023,C036,Lilac Valley Elementary School,5570 ORCHARD LN,LA CROSSE,WI,54601,NTB-150,4,5600,2026-08-04,2026-08-17,11:41
