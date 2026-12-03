@@ -179,6 +179,15 @@ class AddressRuleTests(unittest.TestCase):
         self.assertEqual(codes(outcome.fixes), ["ADDR_STREET_MISSPELLED"])
         self.assertEqual(order.street, "1200 OAK ST")
 
+    def test_misspelled_street_keeps_its_unit(self):
+        order = make_order(street="1200 OKA ST STE 4")
+        outcome = run_order_checks(order, self.ctx)
+        self.assertEqual(codes(outcome.fixes), ["ADDR_STREET_MISSPELLED"])
+        self.assertEqual(outcome.fixes[0].before, "1200 OKA ST STE 4")
+        self.assertEqual(outcome.fixes[0].after, "1200 OAK ST STE 4")
+        self.assertEqual(order.street, "1200 OAK ST STE 4")
+        self.assertEqual(outcome.unresolved, [])
+
     def test_blocked_fix_gets_no_suggestion(self):
         order = make_order(zip="54910", blocked_fixes={"ADDR_ZIP_WRONG"})
         outcome = run_order_checks(order, self.ctx)

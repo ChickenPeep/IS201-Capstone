@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from freight_desk.cleanup import normalize_street, normalize_text, normalize_zip, similarity, street_base
+from freight_desk.cleanup import normalize_street, normalize_text, normalize_zip, similarity, street_base, street_unit
 from freight_desk.models import Customer, Failure, Fix, Order, ShipTo, ZipInfo
 
 if TYPE_CHECKING:
@@ -356,11 +356,13 @@ def _check_street(order: Order, ctx: Context) -> Failure | None:
 
 
 def _street_proposal(order: Order, ctx: Context, score: float, address: ShipTo) -> Fix:
-    """Build the street change with its evidence: the known address and the close spelling at the same ZIP."""
+    """Build the street change with its evidence; the entered unit (e.g. "STE 4") is kept on the corrected street."""
     known = _known_address(address)
     past = _past_orders_to(ctx, order.customer_id, address)
+    unit = street_unit(order.street)
+    corrected = f"{street_base(known['street'])} {unit}" if unit else known["street"]
     return Fix(
-        ADDR_STREET_MISSPELLED, "street", order.street, known["street"],
+        ADDR_STREET_MISSPELLED, "street", order.street, corrected,
         [
             f"customer {order.customer_id}'s known address at {known['zip']} is {known['street']} "
             f"({past} past orders)",

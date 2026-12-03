@@ -64,14 +64,25 @@ def normalize_street(s: str | None) -> str:
 UNIT_WORDS = {"STE", "SUITE", "UNIT", "RM", "APT"}
 
 
+def _split_unit(s: str | None) -> tuple[str, str]:
+    """Split a normalized street into the building's street and one trailing unit ("STE 4", "#4"), which may be ''."""
+    words = normalize_street(s).split()
+    cut = len(words)
+    if len(words) > 2 and words[-2] in UNIT_WORDS:
+        cut = len(words) - 2
+    elif len(words) > 1 and words[-1].startswith("#"):
+        cut = len(words) - 1
+    return " ".join(words[:cut]), " ".join(words[cut:])
+
+
 def street_base(s: str | None) -> str:
     """Normalize a street and drop one trailing unit ("STE 4", "UNIT 2B", "RM 101", "APT 3", "#4") so it compares with the building's street."""
-    words = normalize_street(s).split()
-    if len(words) > 2 and words[-2] in UNIT_WORDS:
-        words = words[:-2]
-    elif len(words) > 1 and words[-1].startswith("#"):
-        words = words[:-1]
-    return " ".join(words)
+    return _split_unit(s)[0]
+
+
+def street_unit(s: str | None) -> str:
+    """Return the trailing unit that street_base drops (e.g. "STE 4"), or '' when there is none."""
+    return _split_unit(s)[1]
 
 
 def normalize_zip(s: str | None) -> str:
