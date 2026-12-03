@@ -21,5 +21,6 @@
   "tick_minutes": 15,
   "inbox_poll_seconds": 3,
   "coordinator_name": "Coordinator",
-  "default_day": "summer_rush_day"
+  "default_day": "summer_rush_day",
+  "theme": "dispatch"
 }

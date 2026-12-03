@@ -37,6 +37,11 @@ class SettingsTests(unittest.TestCase):
         settings = load_settings(path)
         self.assertEqual(settings.warehouse_zip, "54956")
         self.assertEqual(settings.default_day, "summer_rush_day")
+        self.assertEqual(settings.theme, "dispatch")
+
+    def test_settings_theme_defaults_to_dispatch(self):
+        settings = load_settings(self._write({}))
+        self.assertEqual(settings.theme, "dispatch")
 
 
 class ModelTests(unittest.TestCase):

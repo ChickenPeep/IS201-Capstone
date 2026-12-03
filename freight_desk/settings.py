@@ -31,6 +31,7 @@ class Settings:
     inbox_poll_seconds: int = 3
     coordinator_name: str = "Coordinator"
     default_day: str = "summer_rush_day"
+    theme: str = "dispatch"
 
 
 def load_settings(path: Path) -> Settings:
