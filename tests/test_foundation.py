@@ -100,6 +100,21 @@ class ModelTests(unittest.TestCase):
         restored = Order.from_dict(json.loads(json.dumps(order.to_dict())))
         self.assertEqual(restored, order)
 
+    def test_order_with_date_suggestion_round_trips(self):
+        order = Order(
+            po_number="PO-4", customer_id="C2", school_name="S", street="1 A St",
+            city="Oshkosh", state="WI", zip="54901", sku="X", pallets=None,
+            weight_lb=None, order_value_usd=None, ship_date=date(2026, 7, 2), due_date=None,
+            arrival_time="08:00",
+            suggestion=Fix("DUE_DATE_MISSING", "due_date", None, date(2026, 8, 20), ["a", "b"]).__dict__,
+        )
+        data = json.loads(json.dumps(order.to_dict()))
+        self.assertEqual(data["suggestion"]["after"], "2026-08-20")
+        restored = Order.from_dict(data)
+        self.assertEqual(restored, order)
+        self.assertEqual(restored.suggestion["after"], date(2026, 8, 20))
+        self.assertIsInstance(order.suggestion["after"], date)  # to_dict leaves the order itself alone
+
     def test_order_id_defaults_empty_and_round_trips(self):
         order = Order(
             po_number="PO-3", customer_id="C2", school_name="S", street="1 A St",

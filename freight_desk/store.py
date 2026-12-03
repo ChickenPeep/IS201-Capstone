@@ -6,7 +6,7 @@ import sqlite3
 from datetime import date, datetime
 from pathlib import Path
 
-from freight_desk.models import NEEDS_YOU, Fix, Order, Quote
+from freight_desk.models import NEEDS_YOU, ORDER_DATE_FIELDS, Fix, Order, Quote
 
 MEMORY = ":memory:"
 
@@ -89,16 +89,24 @@ SEARCH_COLUMNS = ("order_id", "po_number", "school_name", "zip", "carrier_id")
 
 
 def _to_json(value: object) -> str:
-    """Encode a value as JSON, writing dates as ISO text and sets as sorted lists."""
+    """Encode a value as JSON, writing dates as ISO text and sets as sorted lists; refuse anything else."""
 
     def fallback(obj: object) -> object:
-        if isinstance(obj, (date, datetime)):
+        if isinstance(obj, date):  # datetime is a date too
             return obj.isoformat()
         if isinstance(obj, (set, frozenset)):
             return sorted(obj)
-        return str(obj)
+        raise TypeError(f"Cannot store a {type(obj).__name__} value")
 
     return json.dumps(value, default=fallback)
+
+
+def _fix_value(field: str, text: str | None) -> object:
+    """Decode a fix's before/after value, turning ISO text back into a date for the order's date fields."""
+    value = _from_json(text)
+    if field in ORDER_DATE_FIELDS and isinstance(value, str):
+        return date.fromisoformat(value)
+    return value
 
 
 def _from_json(text: str | None) -> object:
@@ -196,13 +204,17 @@ class Store:
         return [Order.from_dict(json.loads(r["data"])) for r in rows]
 
     def next_order_id(self, po_number: str) -> str:
-        """Return the order_id the next arrival of this PO should get: the PO itself, else "<PO>#<n>"."""
+        """Return the order_id the next arrival of this PO should get: the PO itself, else "<PO>#<highest + 1>"."""
         if self.get_order(po_number) is None:
             return po_number
-        n = len(self.orders_with_po(po_number)) + 1
-        while self.get_order(f"{po_number}#{n}") is not None:
-            n += 1
-        return f"{po_number}#{n}"
+        prefix = f"{po_number}#"
+        highest = 1  # the PO itself counts as copy 1
+        rows = self._db.execute("SELECT order_id FROM orders WHERE po_number = ?", (po_number,))
+        for row in rows:
+            suffix = row["order_id"][len(prefix):] if row["order_id"].startswith(prefix) else ""
+            if suffix.isascii() and suffix.isdigit():
+                highest = max(highest, int(suffix))
+        return f"{prefix}{highest + 1}"
 
     # ---- timeline ----
 
@@ -255,7 +267,7 @@ class Store:
             {
                 "id": r["id"], "order_id": r["order_id"], "po_number": r["po_number"],
                 "at": datetime.fromisoformat(r["at"]), "code": r["code"], "field": r["field"],
-                "before": _from_json(r["before"]), "after": _from_json(r["after"]),
+                "before": _fix_value(r["field"], r["before"]), "after": _fix_value(r["field"], r["after"]),
                 "evidence": _from_json(r["evidence"]), "undone": bool(r["undone"]),
             }
             for r in self._db.execute(sql, params)

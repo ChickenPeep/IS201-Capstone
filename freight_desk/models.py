@@ -148,6 +148,10 @@ class Order:
                 data[name] = data[name].isoformat()
         for name in ORDER_SET_FIELDS:
             data[name] = sorted(data[name])
+        if _is_date_suggestion(data["suggestion"]):
+            for key in ("before", "after"):
+                if isinstance(data["suggestion"].get(key), date):
+                    data["suggestion"][key] = data["suggestion"][key].isoformat()
         return data
 
     @classmethod
@@ -159,4 +163,14 @@ class Order:
                 data[name] = date.fromisoformat(data[name])
         for name in ORDER_SET_FIELDS:
             data[name] = set(data.get(name, []))
+        if _is_date_suggestion(data.get("suggestion")):
+            data["suggestion"] = dict(data["suggestion"])
+            for key in ("before", "after"):
+                if isinstance(data["suggestion"].get(key), str):
+                    data["suggestion"][key] = date.fromisoformat(data["suggestion"][key])
         return cls(**data)
+
+
+def _is_date_suggestion(suggestion: dict | None) -> bool:
+    """Tell whether a suggested fix (as a dict) changes one of the order's date fields."""
+    return bool(suggestion) and suggestion.get("field") in ORDER_DATE_FIELDS

@@ -98,6 +98,19 @@ class StoreOrderTests(unittest.TestCase):
         self.assertEqual(self.store.next_order_id("10001"), "10001#3")
         self.assertEqual(self.store.next_order_id("10002"), "10002")
 
+    def test_next_order_id_goes_past_highest_suffix(self):
+        self.store.save_order(stored_order("10001"))
+        self.store.save_order(stored_order("10001#5"))
+        self.assertEqual(self.store.next_order_id("10001"), "10001#6")
+
+    def test_order_with_date_suggestion_round_trips(self):
+        suggestion = Fix("SHIP_DATE", "ship_date", date(2026, 7, 2), date(2026, 7, 29), ["a", "b"]).__dict__
+        order = stored_order(status=NEEDS_YOU, suggestion=dict(suggestion))
+        self.store.save_order(order)
+        restored = self.store.get_order("10001")
+        self.assertEqual(restored, order)
+        self.assertEqual(restored.suggestion["after"], date(2026, 7, 29))
+
     def test_needs_you_sorted_by_due_date_then_order_id(self):
         self.store.save_order(stored_order("30", po_number="30", status=NEEDS_YOU, due_date=date(2026, 8, 5)))
         self.store.save_order(stored_order("20", po_number="20", status=NEEDS_YOU, due_date=date(2026, 8, 7)))
@@ -185,12 +198,26 @@ class StoreHistoryTests(unittest.TestCase):
         self.assertEqual([f["id"] for f in self.store.fixes(include_undone=False)], [other_id])
         self.assertEqual(self.store.fixes("10001", include_undone=False), [])
 
-    def test_fix_with_date_values_is_stored(self):
+    def test_date_field_fix_comes_back_as_dates(self):
         fix = Fix("SHIP_DATE", "ship_date", date(2026, 7, 2), date(2026, 7, 29), ["a", "b"])
         self.store.add_fix("10001", AT, fix)
-        row = self.store.fixes("10001")[0]
-        self.assertEqual(row["before"], "2026-07-02")
-        self.assertEqual(row["after"], "2026-07-29")
+        due = Fix("DUE_DATE_MISSING", "due_date", None, date(2026, 8, 20), ["a", "b"])
+        self.store.add_fix("10001", AT, due)
+        first, second = self.store.fixes("10001")
+        self.assertEqual(first["before"], date(2026, 7, 2))
+        self.assertEqual(first["after"], date(2026, 7, 29))
+        self.assertIsNone(second["before"])
+        self.assertEqual(second["after"], date(2026, 8, 20))
+
+    def test_non_date_field_fix_keeps_text(self):
+        fix = Fix("X", "street", "2026-07-02", "1200 OAK ST", ["a", "b"])
+        self.store.add_fix("10001", AT, fix)
+        self.assertEqual(self.store.fixes("10001")[0]["before"], "2026-07-02")
+
+    def test_unknown_value_type_is_refused(self):
+        with self.assertRaises(TypeError):
+            self.store.add_event("10001", AT, "odd", "not storable", {"thing": object()})
+        self.assertEqual(self.store.events("10001"), [])
 
     def test_mark_missing_fix_undone_raises(self):
         with self.assertRaises(KeyError):
