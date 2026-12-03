@@ -111,6 +111,8 @@ class OrdersView(tk.Frame):
         term = self.search_var.get().strip().lower()
         by_name = {c.carrier_id for c in desk.ref.carriers if term and term in c.name.lower()}
         notes = {o.order_id: desk.carrier_name(o.carrier_id) for o in shown if o.carrier_id in by_name}
+        if len(set(notes.values())) <= 1 and len(notes) == len(shown):
+            notes = {}  # every row has the same carrier: the search box already says which
         self.list.set_orders(shown, desk.clock.today, self.selected, notes)  # one repaint; a hidden order is unselected
         self.selected = self.list.selected  # so the detail never shows an order the list no longer does
         self._render_detail()
@@ -198,7 +200,7 @@ class OrdersView(tk.Frame):
         if order.status == NEEDS_YOU:
             box = parts.frame(parent)
             box.pack(fill="x", pady=(4, 0))
-            label(box, order.reason_text, tone="danger", wrap=True).pack(fill="x")
+            label(box, wording.readable(order.reason_text, {}), tone="danger", wrap=True).pack(fill="x")
             widgets.Button(box, "Decide in Needs you", kind="secondary",
                            command=lambda: self.window.show("queue", select=order.order_id)).pack(anchor="w",
                                                                                                   pady=(SPACE, 0))

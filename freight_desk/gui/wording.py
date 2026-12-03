@@ -25,6 +25,10 @@ _FIELD_WORDS = {"weight_lb": "weight", "order_value_usd": "order value", "custom
 _COMPARE_NAMES = {"arrival_time": "Arrived", "po_number": "PO number"}
 # A short lead-in for evidence whose remainder doesn't read on its own once the headline is taken off.
 _LEADS = {"DUPLICATE_PO": "Differs from the first copy in: "}
+# Why the tool recommends a choice, by the action it runs (carrier picks blend price, on-time record and lane).
+_REASONS = {"confirm": "we never change a real address without you",
+            "accept_suggestion": "the school's usual address",
+            "choose_carrier": "best on price and reliability"}
 
 _CAPS_WORD = re.compile(r"(?<![\w-])([A-Z][A-Z']+)(?![\w-])")
 _SNAKE = re.compile(r"\b([a-z]+(?:_[a-z]+)+)\b")
@@ -52,6 +56,13 @@ def _lb(raw: object) -> str:
     except (TypeError, ValueError):
         return str(raw) if raw not in (None, "") else "(blank)"
     return f"{value:,.0f} lb" if value.is_integer() else f"{value:,.1f} lb"
+
+
+def _closeness(percent: int) -> str:
+    """Say how alike two spellings are without a percentage."""
+    if percent >= 95:
+        return "a near-exact match for"
+    return "a close match for" if percent >= 85 else "similar to"
 
 
 def _status_words(status: str) -> str:
@@ -83,6 +94,10 @@ def readable(text: str, names: dict[str, str]) -> str:
     text = re.sub(r" \((C\d{3})\)", lambda m: "" if m.group(1) in names else m.group(0), text)
     text = re.sub(r"\b(C\d{3}) ", code_before_its_name, text)
     text = re.sub(r"'([^']+)' is 100% like \1\b", r"\1 matches exactly", text, flags=re.IGNORECASE)
+    text = re.sub(r"'([^']+)' is (\d+)% like (.+?)(?= and the |$)",
+                  lambda m: f"{m.group(1)} is {_closeness(int(m.group(2)))} {m.group(3)}"
+                            + ("," if m.string[m.end():] else ""), text)
+    text = re.sub(r"\bthis customer\b", "this school", text)
     text = _SNAKE.sub(lambda m: _FIELD_WORDS.get(m.group(1), m.group(1).replace("_", " ")), text)
     text = re.sub(r"(?<![\d.,])(\d{4,})(?= lb\b)", lambda m: f"{int(m.group(1)):,}", text)
     return _CAPS_WORD.sub(_title_word, text)
@@ -94,7 +109,8 @@ def fix_text(fix: dict, names: dict[str, str]) -> str:
     if field == "customer_id":
         return f"Matched the school: {names.get(str(after), str(after))}"
     if field == "status" and after == "DROPPED":
-        return f"Dropped as an exact duplicate of PO {str(fix.get('order_id', '')).partition('#')[0]}"
+        po = fix.get("po_number") or str(fix.get("order_id", "")).partition("#")[0]
+        return f"Dropped as an exact duplicate of PO {po}"
     if field == "weight_lb":
         return f"Weight: {_lb(fix.get('before'))} → {_lb(after)}"
     return readable(fmt.suggestion_text(fix), names)
@@ -124,6 +140,14 @@ def _sentence(text: str) -> str:
 def evidence_lines(order: Order, names: dict[str, str]) -> list[str]:
     """Return an order's evidence for the decision panel, without repeating the headline above it."""
     headline = order.reason_text or ""
+    usual = (order.suggestion or {}).get("after")
+    if order.reason_code == "ADDR_NEW_DESTINATION" and isinstance(usual, dict) and usual.get("street"):
+        # The headline already says it's new; say where it ships and where this school usually receives.
+        past = next((m.group(0) for line in order.suggestion.get("evidence", [])
+                     for m in [re.search(r"\(\d+ past orders?\)", line)] if m), "")
+        ships = fmt.address_text(order.street, order.city, order.state, order.zip)
+        usually = fmt.address_text(usual["street"], usual["city"], "", "").rstrip(", ")
+        return [f"Ships to {ships}; usually {usually} {past}".rstrip()]
     lines = []
     for line in order.evidence:
         if headline and line.startswith(headline + ": "):
@@ -168,7 +192,7 @@ def recommended_note(options: list[dict], declined: set[str]) -> str | None:
     if primary is None:
         return None
     if not primary.get("above_cap"):
-        return "Recommended"
+        return "Recommended: " + _REASONS.get(primary["action"], "best on price and reliability")
     if declined:
         return "Cheapest that hasn't declined"
     return "Cheapest choice"

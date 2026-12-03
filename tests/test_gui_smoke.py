@@ -154,9 +154,13 @@ class WindowSmokeTests(unittest.TestCase):
         for view in ("queue", "orders", "report"):
             self.window.show(view)
             self._pump()
-            self.window.toast.show("PO 9900077 is on hold", "info")
+            message = ("Fix undone. PO 9900077 is in Needs you with both values, and its booking was given back"
+                       if view == "orders" else "PO 9900077 is on hold")  # a two-line toast in one screen
+            self.window.toast.show(message, "info")
             self._pump()
             banner = self.window.toast.window
+            if view == "orders":
+                self.assertGreater(banner.winfo_height(), 48, "the long message wraps onto two lines")
             box = (banner.winfo_rootx(), banner.winfo_rooty(),
                    banner.winfo_rootx() + banner.winfo_width(), banner.winfo_rooty() + banner.winfo_height())
             controls, stack = [], [self.root]
@@ -346,7 +350,7 @@ class WindowSmokeTests(unittest.TestCase):
         self.window.orders._search_now()
         shown = [o.order_id for o in self.window.orders.list.orders]
         self.assertEqual(sorted(shown), sorted(booked))
-        self.assertEqual(self.window.orders.list.notes, {order_id: "Fox Valley LTL" for order_id in shown})
+        self.assertEqual(self.window.orders.list.notes, {}, "every row has the same carrier, so no row repeats it")
 
     def test_a_search_that_hides_the_selected_order_clears_the_detail_and_starts_at_the_top(self):
         for _ in range(12):
@@ -364,6 +368,27 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertNotIn(last, [o.order_id for o in orders.list.orders])
         self.assertIsNone(orders.selected)
         self.assertEqual(orders.list.yview()[0], 0.0)
+
+    def test_a_row_never_cuts_its_due_date(self):
+        from freight_desk.gui.order_list import OrderList
+        order_list = OrderList(self.root, lambda _id: None)
+        order_list.place(x=0, y=0, width=300, height=200)
+        long_name = make_order(order_id="9900500", school_name="Oakenshaw Point Elementary School of the Arts")
+        order_list.set_orders([long_name], date(2026, 7, 28), notes={"9900500": "Great Lakes Transit"})
+        self._pump()
+        texts = [order_list.itemcget(i, "text") for i in order_list.find_withtag("row0")
+                 if order_list.type(i) == "text"]
+        due = fmt.due_short(long_name.due_date, date(2026, 7, 28))
+        self.assertTrue(any(due in text for text in texts), texts)
+
+    def test_saving_on_the_report_screen_shows_the_label_not_a_toast(self):
+        self.window.show("report")
+        self.window.save_report()
+        self.assertTrue(self.window.report.saved_label.cget("text"))
+        self.assertIsNone(self.window.toast.window)
+        self.window.show("queue")
+        self.window.save_report()
+        self.assertIsNotNone(self.window.toast.window)
 
     def test_the_order_list_redraws_once_per_refresh_and_hover_repaints_two_rows(self):
         for _ in range(6):

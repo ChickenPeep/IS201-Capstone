@@ -47,8 +47,10 @@ class QueueView(tk.Frame):
         self.body.pack(fill="both", expand=True)
         self.list = parts.ScrollFrame(self.body, takefocus=True, edges=True)
         self.list.configure(width=self.LIST_WIDTH)
-        self.list.pack(side="left", fill="y")
+        self.list.pack(side="left", anchor="n")
         self.list.pack_propagate(False)
+        self.body.bind("<Configure>", lambda _e: self._fit_list(), add="+")
+        self.list.inner.bind("<Configure>", lambda _e: self._fit_list(), add="+")
         self.panel_card = widgets.Card(self.body, padding=24)
         self.panel_card.pack(side="left", fill="both", expand=True, padx=(24, 0))
         self.panel = parts.ScrollFrame(self.panel_card.body, edges=True)
@@ -127,6 +129,7 @@ class QueueView(tk.Frame):
     def _new_card(self, order, before: tk.Misc | None, animate: bool) -> dict:
         """Create a card for a newly queued order, sliding it open unless this is the first fill."""
         wrapper = parts.frame(self.list.inner)
+        wrapper.keep_whole = True  # the list ends between cards, never through one
         options = {"before": before} if before is not None else {}
         wrapper.pack(fill="x", **options)
         card = widgets.Card(wrapper, padding=16)
@@ -219,6 +222,13 @@ class QueueView(tk.Frame):
             return
         index = self.order_ids.index(self.selected) if self.selected in self.order_ids else -1
         self.select(self.order_ids[max(0, min(len(self.order_ids) - 1, index + step))], focus_list=True)
+
+    def _fit_list(self) -> None:
+        """Make the card list end between two cards (a hairline marks more below), not through one."""
+        space = self.body.winfo_height()
+        height = parts.clean_cut(self.list.inner, space, minimum=120) if space > 1 else 1
+        if int(self.list.cget("height")) != max(1, height):
+            self.list.configure(height=max(1, height))
 
     def _fit_panel(self) -> None:
         """Put the choices right under the facts; when the facts don't fit, cut them between lines, never through one."""

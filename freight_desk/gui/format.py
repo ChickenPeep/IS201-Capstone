@@ -309,7 +309,7 @@ def price_cards(order: Order, declined: set[str] | None = None) -> list[dict]:
             if option.get("above_cap"):
                 flags.append("Over the price cap")
             if not option.get("workable", True):
-                flags.append("Arrives after the due date")
+                flags.append("Misses the due date")
             if option.get("carrier_id") in declined:
                 flags.append("Declined earlier")
         cards.append({"label": option.get("label") or "Option", "price": "—" if price is None else money(price),

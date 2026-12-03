@@ -37,32 +37,35 @@ app: visual hierarchy, spacing rhythm, alignment, contrast (WCAG AA for text), c
 states, consistency between screens, and cognitive load (one decision at a time, nothing to remember from
 another screen). A screen passes at 9.
 
-| Screen | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 (final) |
-|---|---|---|---|---|---|
-| Needs you: new destination | 6.5 | 8 | 8.5 | 8.5 | 9 |
-| Needs you: many carriers (over the cap) | 6.5 | 8.5 | 9 | 8.5 | 9 |
-| Needs you: price tiles (school closed) | 6 | 8.5 | 9 | 9 | 9 |
-| Needs you: weight and pallets | 7 | 8 | 8.5 | 9 | 9 |
-| Needs you: duplicate PO | 5.5 | 8.5 | 9 | 9 | 9 |
-| Edit dialog with a refusal | 7 | 8.5 | 8.5 | 8.5 | 9 |
-| Over-the-cap question | 7 | 8.5 | 9 | 9 | 9 |
-| Toast | 6 | 8 | 8 | 8 | 9 |
-| Inbox problem banner | 5 | 9 | 9 | 9 | 9 |
-| Empty queue | 8 | 9 | 9 | 9 | 9 |
-| All orders: timeline and fix | 7 | 8.5 | 8.5 | 8.5 | 9 |
-| All orders: after Undo | 7 | 8.5 | 9 | 9 | 9 |
-| All orders: search | 7 | 7 | 8.5 | 8.5 | 9 |
-| Report (Dispatch) | 7.5 | 8.5 | 9 | 9 | 9 |
-| Report (Night) | 5 | 8 | 8 | 8 | 9 |
-| Report (Bus) | 7 | 7.5 | 7.5 | 7.5 | 9 |
-| Night look | 6 | 8 | 8.5 | 9 | 9 |
-| Bus look | 7 | 7.5 | 7.5 | 7.5 | 9 |
-| Clean look | 8.5 | 9 | 9 | 9 | 9 |
+| Screen | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 | Round 6 (final) |
+|---|---|---|---|---|---|---|
+| Needs you: new destination | 6.5 | 8 | 8.5 | 8.5 | 8.5 | 9 |
+| Needs you: many carriers (over the cap) | 6.5 | 8.5 | 9 | 8.5 | 9 | 9 |
+| Needs you: price tiles (school closed) | 6 | 8.5 | 9 | 9 | 8.5 | 9 |
+| Needs you: weight and pallets | 7 | 8 | 8.5 | 9 | 9 | 9 |
+| Needs you: duplicate PO | 5.5 | 8.5 | 9 | 9 | 9 | 9 |
+| Needs you: the card list | 7 | 8 | 8 | 8 | 8.5 | 9 |
+| Edit dialog with a refusal | 7 | 8.5 | 8.5 | 8.5 | 9 | 9 |
+| Over-the-cap question | 7 | 8.5 | 9 | 9 | 9 | 9 |
+| Toast | 6 | 8 | 8 | 8 | 9 | 9 |
+| Inbox problem banner | 5 | 9 | 9 | 9 | 9 | 9 |
+| Empty queue | 8 | 9 | 9 | 9 | 9 | 9 |
+| All orders: timeline and fix | 7 | 8.5 | 8.5 | 8.5 | 8.5 | 9 |
+| All orders: after Undo | 7 | 8.5 | 9 | 9 | 9 | 9 |
+| All orders: search | 7 | 7 | 8.5 | 8.5 | 8 | 9 |
+| Report (Dispatch) | 7.5 | 8.5 | 9 | 9 | 8.5 | 9 |
+| Report (Night) | 5 | 8 | 8 | 8 | 9 | 9 |
+| Report (Bus) | 7 | 7.5 | 7.5 | 7.5 | 9 | 9 |
+| Night look | 6 | 8 | 8.5 | 9 | 9 | 9 |
+| Bus look | 7 | 7.5 | 7.5 | 7.5 | 8.5 | 9 |
+| Clean look | 8.5 | 9 | 9 | 9 | 9 | 9 |
 
-Rounds 2 to 4 were re-scored after an outside review (round 5) found what an earlier, kinder read had let
+Rounds 2 to 5 were re-scored after two outside reviews (rounds 5 and 6) found what an earlier, kinder read had let
 pass: a suggested address sliced through its letters at 1280 in Bus, a carrier row cut in half, a white rim
 on every chart bar in Night, a toast sitting on the Cancel button, a clipped "$40,598" in Bus, and internal
-codes still in some timeline lines.
+codes still in some timeline lines. The second review caught the carrier search cutting the due date off,
+a tinted suggestion box cropped under its last line, a "Recommended" with no reason, the card list cut
+through a line, and a save toast repeating the Report screen's own "Saved to" line.
 
 ## What changed in each round
 
@@ -120,10 +123,27 @@ chart block in Night.
 - KPI numbers shrink to fit their tile in a wide font. A carrier search shows the carrier on each row.
 - The weight refusal is shorter ("like 1,800"), so it no longer leaves "lb" alone on a line.
 
+**Round 6 (after a second outside review).**
+- A carrier search no longer adds the carrier to every row when every row has the same carrier (the search
+  box already says it). When it does add one, it goes after the due date, and the school name is shortened
+  first: the due date is never cut.
+- The suggestion box is shown whole or not at all (with even padding), so no tinted box is cropped.
+- "Recommended" gives its reason, at the bottom of the tile so every tile's price stays on the same line:
+  "we never change a real address without you", "the school's usual address", or "best on price and
+  reliability".
+- The card list ends between two cards, with a hairline marking more below.
+- Tile warning "Misses the due date" fits on one line.
+- On the Report screen, Save report updates its "Saved to" line without a toast; elsewhere it still toasts.
+- New destination: the headline says "school", and the line under it adds what the headline doesn't: where
+  it ships and where this school usually receives ("…; usually 2660 Cardinal Dr, Wausau (14 past orders)").
+- Near matches read "8710 Laeshore Rd is a near-exact match for 8710 Lakeshore Rd" (no percentages, no
+  stray quotes).
+
 ## Known small things left
 
-- At 1280×800 the decision panel for a new destination (and most panels in Bus) still scrolls: the
-  suggestion's evidence lines are one scroll away. The cut is clean and the choices are always in view.
+- At 1280×800 the suggestion box of a new destination is one scroll away (the panel is cut cleanly above it,
+  and the tiles name both addresses). The card list column can end higher than the decision panel, because
+  it ends between cards.
 - Every button keeps a 4px focus margin, so button edges sit 4px right of the text above them.
 - Screenshots and checks were made on macOS only. The toast's corner colors and fade are sampled from what
   sits under it, which was not checked on Windows or Linux.

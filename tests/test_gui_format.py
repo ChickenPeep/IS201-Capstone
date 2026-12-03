@@ -177,7 +177,7 @@ class OptionTests(unittest.TestCase):
         self.assertEqual(cards[1]["detail"], "Lakeshore Carriers · arrives Aug 3 · 2 days")
         self.assertEqual(cards[1]["flags"], [])
         self.assertEqual(cards[2]["detail"], "arrives Aug 7 · 3 days")
-        self.assertEqual(cards[2]["flags"], ["Over the price cap", "Arrives after the due date", "Declined earlier"])
+        self.assertEqual(cards[2]["flags"], ["Over the price cap", "Misses the due date", "Declined earlier"])
 
 
 class RecommendedCardTests(unittest.TestCase):

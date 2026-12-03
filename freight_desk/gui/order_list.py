@@ -161,9 +161,13 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         po = elide(self, bold, fmt.po_label(order.order_id), width - 2 * self.PAD - pill - 8)
         self.create_text(self.PAD, top + 22, text=po, anchor="w", font=bold, fill=c["text"], tags=tag)
         due = fmt.due_short(order.due_date, self.today) if self.today else ""
-        words = f"{order.school_name or 'School name missing'}{fmt.DOT}{due}"
-        if order.order_id in self.notes:  # what the search matched goes first, so it is never cut off
-            words = f"{self.notes[order.order_id]}{fmt.DOT}{words}"
-        line = elide(self, caption, words, width - 2 * self.PAD)
+        # The due date is never cut (the list is sorted by it): the school name gives way, then the note.
+        tail = f"{fmt.DOT}{due}" + (f"{fmt.DOT}{self.notes[order.order_id]}" if order.order_id in self.notes else "")
+        room = width - 2 * self.PAD
+        measure = lambda words: int(self.tk.call("font", "measure", caption, words))  # noqa: E731
+        if measure(tail) > room * 0.6:
+            tail = f"{fmt.DOT}{due}"
+        school = elide(self, caption, order.school_name or "School name missing", room - measure(tail))
+        line = school + tail
         self.create_text(self.PAD, top + 44, text=line, anchor="w", font=caption,
                          fill=parts.readable(c["muted_text"], ground), tags=tag)

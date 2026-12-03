@@ -287,7 +287,8 @@ class MainWindow:
             return
         shown = self._shown_path(folder)
         self.report.show_saved(shown)
-        self.toast.show(f"Report saved to {shown}", "ok")
+        if self.current != "report":  # on the Report screen its own "Saved to …" line already says so
+            self.toast.show(f"Report saved to {shown}", "ok")
 
     def new_day(self) -> None:
         """Ask which sample day to start, then archive today and start it."""

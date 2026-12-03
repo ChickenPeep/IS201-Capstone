@@ -27,7 +27,7 @@ class ReadableTests(unittest.TestCase):
                          "8710 Lakeshore Rd, Marshfield, WI 54449 (12 past orders)")
         self.assertEqual(wording.readable("ZIP table: 53140 is KENOSHA, WI", {}), "ZIP table: 53140 is Kenosha, WI")
         self.assertEqual(wording.readable("'KEOSHA' is 92% like KENOSHA and the state WI matches", {}),
-                         "'Keosha' is 92% like Kenosha and the state WI matches")
+                         "Keosha is a close match for Kenosha, and the state WI matches")
         self.assertEqual(wording.readable("4510 N HERITAGE CT (7 past orders)", {}), "4510 N Heritage Ct (7 past orders)")
         self.assertEqual(wording.readable("product list: PAP-100 is 900 lb per pallet of FUR-310", {}),
                          "product list: PAP-100 is 900 lb per pallet of FUR-310")
@@ -63,12 +63,39 @@ class TimelineWordsTests(unittest.TestCase):
                          "customer list: Kestrelwick High School matches exactly")
 
 
+class NewDestinationTests(unittest.TestCase):
+    def test_the_headline_says_school_and_the_evidence_adds_the_usual_address(self):
+        order = make_order(reason_code="ADDR_NEW_DESTINATION", street="740 FAIRGROUND CT", city="MARINETTE",
+                           state="WI", zip="54143",
+                           reason_text="New destination: this customer has never shipped here",
+                           evidence=["New destination for customer C053: 740 FAIRGROUND CT, MARINETTE, WI 54143"],
+                           suggestion={"field": "address", "after": {"street": "2660 CARDINAL DR", "city": "WAUSAU",
+                                                                     "state": "WI", "zip": "54401"},
+                                       "evidence": ["customer C053's usual address is 2660 CARDINAL DR, WAUSAU, WI "
+                                                    "54401 (14 past orders)", "740 FAIRGROUND CT is new"]})
+        self.assertEqual(wording.readable(order.reason_text, NAMES), "New destination: this school has never shipped here")
+        self.assertEqual(wording.evidence_lines(order, NAMES),
+                         ["Ships to 740 Fairground Ct, Marinette, WI 54143; usually 2660 Cardinal Dr, Wausau "
+                          "(14 past orders)"])
+
+
+class NearMatchTests(unittest.TestCase):
+    def test_similarity_reads_without_percentages_or_stray_quotes(self):
+        self.assertEqual(wording.readable("'8710 LAESHORE RD' is 97% like 8710 LAKESHORE RD and the ZIP 54449 matches",
+                                          {}),
+                         "8710 Laeshore Rd is a near-exact match for 8710 Lakeshore Rd, and the ZIP 54449 matches")
+        self.assertEqual(wording.readable("product list: 'PAP100' is 92% like PAP-100 (Copy and construction paper)",
+                                          {}),
+                         "product list: PAP100 is a close match for PAP-100 (Copy and construction paper)")
+
+
 class FixTextTests(unittest.TestCase):
     def test_fixes_are_described_without_codes(self):
         self.assertEqual(wording.fix_text({"field": "customer_id", "before": "C020X", "after": "C020",
                                            "order_id": "10001"}, NAMES), "Matched the school: Kestrelwick High School")
         self.assertEqual(wording.fix_text({"field": "status", "before": "NEW", "after": "DROPPED",
-                                           "order_id": "4600015#2"}, NAMES), "Dropped as an exact duplicate of PO 4600015")
+                                           "order_id": "x", "po_number": "4600015"}, NAMES),
+                         "Dropped as an exact duplicate of PO 4600015")
         self.assertEqual(wording.fix_text({"field": "weight_lb", "before": 263.0, "after": 2630.0,
                                            "order_id": "1"}, NAMES), "Weight: 263 lb → 2,630 lb")
         self.assertEqual(wording.fix_text({"field": "street", "before": "8710 LAESHORE RD",
@@ -120,13 +147,18 @@ class DuplicateRowsTests(unittest.TestCase):
 
 
 class RecommendedNoteTests(unittest.TestCase):
-    def options(self, primary_above_cap):
-        return [{"action": "choose_carrier", "primary": True, "above_cap": primary_above_cap,
+    def options(self, primary_above_cap, action="choose_carrier"):
+        return [{"action": action, "primary": True, "above_cap": primary_above_cap,
                  "args": {"carrier_id": "GLTR"}, "label": "Book Great Lakes Transit $665.36"},
                 {"action": "choose_carrier", "args": {"carrier_id": "LAKE"}, "label": "Book Lakeshore"}]
 
-    def test_the_usual_word_is_recommended(self):
-        self.assertEqual(wording.recommended_note(self.options(False), {"LAKE"}), "Recommended")
+    def test_a_recommendation_gives_its_reason(self):
+        self.assertEqual(wording.recommended_note(self.options(False), {"LAKE"}),
+                         "Recommended: best on price and reliability")
+        self.assertEqual(wording.recommended_note(self.options(False, "confirm"), set()),
+                         "Recommended: we never change a real address without you")
+        self.assertEqual(wording.recommended_note(self.options(False, "accept_suggestion"), set()),
+                         "Recommended: the school's usual address")
 
     def test_over_the_cap_after_declines_it_says_so_honestly_next_to_the_over_the_cap_flag(self):
         self.assertEqual(wording.recommended_note(self.options(True), {"LAKE"}), "Cheapest that hasn't declined")

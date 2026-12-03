@@ -48,15 +48,13 @@ def _suggestion(parent: tk.Misc, suggestion: dict, names: dict) -> None:
     c = parts.colors()
     soft = widgets.pill_colors("fixed", c["surface"])[0]
     box = parts.frame(parent, ground=soft)
+    box.keep_whole = True  # a panel too short for it cuts above the tinted box, never inside it
     box.pack(fill="x", pady=(16, 0))
     inner = parts.frame(box, ground=soft)
-    inner.pack(fill="x", padx=16, pady=(0, 12))
-    head = parts.frame(box, ground=soft)
-    head.keep_whole = True  # a cut panel shows the box with its title and change together, or not at all
-    head.pack(fill="x", before=inner)
-    label(head, "Suggested fix", kind="caption", tone="accent", bold=True).pack(fill="x", padx=16, pady=(12, 0))
-    label(head, wording.readable(fmt.suggestion_text(suggestion), names), bold=True, wrap=True).pack(
-        fill="x", padx=16, pady=(4, 0))
+    inner.pack(fill="x", padx=16, pady=12)
+    label(inner, "Suggested fix", kind="caption", tone="accent", bold=True).pack(fill="x")
+    label(inner, wording.readable(fmt.suggestion_text(suggestion), names), bold=True, wrap=True).pack(
+        fill="x", pady=(4, 0))
     evidence = [wording.readable(line, names) for line in suggestion.get("evidence", [])]
     _bullets(inner, [line[:1].upper() + line[1:] for line in evidence], kind="caption", tone="muted")
 
@@ -82,11 +80,10 @@ def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets
     body = tile.body
     if make_button is not None:
         make_button(body).pack(side="bottom", anchor="w", pady=(12, 0))
-    top = parts.Flow(body, gap=SPACE)  # the name, and the recommendation beside it (or under it when narrow)
-    top.pack(fill="x")
-    top.add(label(top, card["label"], kind="caption", tone="muted", bold=True))
-    if note:
-        top.add(label(top, note, kind="caption", tone="accent", bold=True))
+    if note:  # the reason sits above the button, so every tile's name and price stay on the same lines
+        label(body, note, kind="caption", tone="accent", bold=True, wrap=True).pack(side="bottom", fill="x",
+                                                                                   pady=(8, 0))
+    label(body, card["label"], kind="caption", tone="muted", bold=True).pack(fill="x")
     label(body, card["price"], kind="title").pack(fill="x", pady=(4, 0))
     if card["detail"]:  # wraps between its parts ("arrives Aug 3"), never inside one
         detail = parts.Flow(body, gap=SPACE // 2)
@@ -161,7 +158,7 @@ def _header(parent: tk.Misc, desk, order, today: date, names: dict, compared: bo
     label(parent, f"{fmt.po_label(order.order_id)}{fmt.DOT}{fmt.size_text(order)}", tone="muted",
           wrap=True).pack(fill="x", pady=(4, 0))
     parts.rule(parent).pack(fill="x", pady=16)
-    label(parent, order.reason_text, kind="section", wrap=True).pack(fill="x")
+    label(parent, wording.readable(order.reason_text, names), kind="section", wrap=True).pack(fill="x")
     evidence = [] if compared else wording.evidence_lines(order, names)  # a duplicate's table says what differs
     _bullets(parent, evidence)
     address = fmt.address_text(order.street, order.city, order.state, order.zip)
