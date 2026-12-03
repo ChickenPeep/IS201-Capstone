@@ -4,7 +4,7 @@ This page is written by `tests/test_scenarios.py` every time the test suite runs
 
 Simulated operating date for every run: **2026-07-28** (the program never reads the computer's real date).
 
-**Result: 21 of 21 checks passed.**
+**Result: 22 of 22 checks passed.**
 
 | Scenario | What was tested | Expected | Actual | Result |
 |---|---|---|---|---|
@@ -19,6 +19,7 @@ Simulated operating date for every run: **2026-07-28** (the program never reads 
 | 2. Different meaningful case: summer_rush_day | Orders the first carriers declined are rebooked on the carrier that accepts | 5 of 5 on their designated carrier | 5 of 5 | PASS |
 | 2. Different meaningful case: summer_rush_day | The order every carrier declines goes to Needs you | NEEDS_YOU NO_CARRIER_UNDER_CAP | NEEDS_YOU NO_CARRIER_UNDER_CAP | PASS |
 | 2. Different meaningful case: summer_rush_day | Share of orders needing a person | 15% or less | 10 of 198 (5%) | PASS |
+| 2. Different meaningful case: summer_rush_day | Cost of declines is never negative | $0 or more | $17.04 | PASS |
 | 2. Different meaningful case: summer_rush_day | Identical duplicate copies dropped | 2 dropped | 2 dropped | PASS |
 | 3. Problem cases: problem_files | Bad files rejected whole, one message each | 3 file errors | 3 file errors | PASS |
 | 3. Problem cases: problem_files | orders_missing_column.csv is rejected with a clear message | names the file: missing column | orders_missing_column.csv: missing column(s): weight_lb | PASS |
@@ -40,7 +41,7 @@ Simulated operating date for every run: **2026-07-28** (the program never reads 
 ### 2. Different meaningful case: summer_rush_day
 
 - Answer key: 66 of 66 planted failures handled as expected · 0 clean orders wrongly changed
-- Day summary: 198 orders · 188 shipped with no human touch (94%) · 10 need you · $40,598 of price error caught · -$30 cost of declines · 0 automatic fixes undone · 2 duplicate copies dropped
+- Day summary: 198 orders · 188 shipped with no human touch (94%) · 10 need you · $40,598 of price error caught · $17 cost of declines · 0 automatic fixes undone · 2 duplicate copies dropped
 
 ### 3. Problem cases: problem_files
 

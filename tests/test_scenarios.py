@@ -183,6 +183,8 @@ class ThreeScenarios(ScenarioTest):
             share = summary.needs_you / counted if counted else 1.0
             self.check(name, "Share of orders needing a person", "15% or less",
                        f"{summary.needs_you} of {counted} ({share:.0%})", share <= 0.15)
+            self.check(name, "Cost of declines is never negative", "$0 or more",
+                       f"${summary.cost_of_declines:,.2f}", summary.cost_of_declines >= 0)
             self.check(name, "Identical duplicate copies dropped", "2 dropped", f"{summary.dropped} dropped",
                        summary.dropped == 2)
 

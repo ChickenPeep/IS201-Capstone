@@ -88,7 +88,7 @@ class ReportSummary:
     price_error_caught: over bookings whose weight was fixed, the gap between the quote at the weight as
     entered and the quote on the corrected order. A quote error caught before booking, not cash saved.
     cost_of_declines: over bookings whose order had at least one carrier decline, the booked price minus the
-    price of the first carrier it was offered to. Zero when nothing was declined (Ruling 23).
+    price of the first carrier it was offered to, each clamped at 0. Zero when nothing was declined (Rulings 23, 24).
     """
 
     operating_date: date | None
@@ -158,11 +158,12 @@ def summarize(store: Store) -> ReportSummary:
 
 
 def decline_cost(store: Store, booking: dict) -> float:
-    """Return what declines added to one booking: its price minus the first offered carrier's, or 0 with no decline.
+    """Return what declines added to one booking: its price minus the first offered carrier's, never below 0.
 
     Only the timeline since the booking's last cancellation counts, so an earlier, cancelled round never adds
     to the booking that stands. The first offer's price is on its OFFERED event; a store written before offers
-    carried prices falls back to the PRICED benchmark (the cheapest eligible carrier).
+    carried prices falls back to the PRICED benchmark (the cheapest eligible carrier). A decline that ends on a
+    cheaper carrier costs 0, not a negative amount: a cost is never negative (Ruling 24).
     """
     events = store.events(booking["order_id"])
     since = max((i for i, e in enumerate(events) if e["kind"] == UNBOOKED), default=-1) + 1
@@ -175,7 +176,7 @@ def decline_cost(store: Store, booking: dict) -> float:
         priced = next((e for e in current if e["kind"] == PRICED and (e["data"] or {}).get("benchmark") is not None),
                       None)
         first_price = priced["data"]["benchmark"] if priced else booking["benchmark"]
-    return 0.0 if first_price is None else float(booking["price"] - first_price)
+    return 0.0 if first_price is None else max(0.0, float(booking["price"] - first_price))
 
 
 def touchless_share(pct: float) -> str:

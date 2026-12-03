@@ -168,6 +168,15 @@ class CostOfDeclinesTests(unittest.TestCase):
         self.offer("B1", "CARB", 450.0, declined=False)
         self.assertAlmostEqual(self.cost(), 40.0)
 
+    def test_a_decline_that_rebooked_cheaper_costs_nothing(self):
+        self.booked("B1", 380.0, 380.0)
+        self.offer("B1", "CARX", 410.0, declined=True)  # the best-scored carrier was dearer than the one that took it
+        self.offer("B1", "CARB", 380.0, declined=False)
+        self.booked("B2", 450.0, 400.0)
+        self.offer("B2", "CARY", 430.0, declined=True)
+        self.offer("B2", "CARB", 450.0, declined=False)
+        self.assertAlmostEqual(self.cost(), 20.0)  # B1 adds 0, never -30; B2 adds 20
+
     def test_first_offer_without_a_price_falls_back_to_the_priced_benchmark(self):
         self.booked("B1", 450.0, 380.0)
         self.store.add_event("B1", AT, "PRICED", "Priced", {"benchmark": 380.0})
