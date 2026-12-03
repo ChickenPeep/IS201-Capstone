@@ -7,3 +7,4 @@ output/
 data/inbox/*
 !data/inbox/.gitkeep
 .superpowers/
+design-preview/
