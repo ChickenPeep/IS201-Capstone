@@ -1,7 +1,6 @@
 """The end-of-day report (design §9): a summary that leads with impact, three CSVs and the outcomes chart."""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -179,9 +178,14 @@ def decline_cost(store: Store, booking: dict) -> float:
     return 0.0 if first_price is None else max(0.0, float(booking["price"] - first_price))
 
 
-def touchless_share(pct: float) -> str:
-    """Write the touchless share as a whole percent, floored so it never shows 100% unless every order was."""
-    return "100%" if pct >= 100 else f"{math.floor(pct)}%"
+def touchless_share(touchless: int, counted: int) -> str:
+    """Write the touchless share as a whole percent, floored so it never shows 100% unless every order was.
+
+    The floor is taken in whole numbers: 29 / 50 * 100 is 57.99999... as a float and would floor to 57%.
+    """
+    if counted <= 0:
+        return "0%"
+    return "100%" if touchless >= counted else f"{touchless * 100 // counted}%"
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -200,7 +204,7 @@ def summary_text(summary: ReportSummary) -> str:
     counted = summary.total_orders - summary.dropped
     parts = [
         _count(counted, "order", "orders"),
-        f"{summary.touchless:,} shipped with no human touch ({touchless_share(summary.touchless_pct)})",
+        f"{summary.touchless:,} shipped with no human touch ({touchless_share(summary.touchless, counted)})",
         f"{summary.needs_you:,} {'needs' if summary.needs_you == 1 else 'need'} you",
         f"{_dollars(summary.price_error_caught)} of price error caught",
         f"{_dollars(summary.cost_of_declines)} cost of declines",

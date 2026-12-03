@@ -9,7 +9,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 
 from freight_desk.clock import SimClock
-from freight_desk.day import DayFeed, FileResponses, load_day
+from freight_desk.day import DayFeed, FileResponses, load_day, read_day_orders
 from tests.helpers import make_order
 from tools import make_sample_data
 
@@ -109,6 +109,18 @@ class DayTests(unittest.TestCase):
         self.assertEqual(day.orders_file, Path("data/sample/clean_day/orders.csv"))
         self.assertEqual(day.responses_file, Path("data/sample/clean_day/carrier_responses.csv"))
         self.assertEqual(day.answer_key_file, Path("data/sample/clean_day/answer_key.csv"))
+
+    def test_hidden_files_in_a_day_folder_are_not_order_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "problem_files"
+            shutil.copytree(SAMPLE / "problem_files", folder)
+            (folder / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")  # what Finder drops into folders
+            (folder / "._orders_bad_cells.csv").write_bytes(b"\x00\x05\x16\x07")  # AppleDouble on shared drives
+            orders, errors, rejected = read_day_orders(load_day(folder))
+            self.assertEqual(sorted(rejected), make_sample_data.PROBLEM_FILES_REJECTED)
+            self.assertEqual(len(errors), 3)
+            self.assertEqual(len(orders), 7)
+            self.assertEqual(make_sample_data.self_check(folder, REFERENCE), [])
 
     def test_every_day_is_operating_on_the_same_tuesday(self):
         for name in ("clean_day", "summer_rush_day", "problem_files"):

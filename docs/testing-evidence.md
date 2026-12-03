@@ -4,23 +4,26 @@ This page is written by `tests/test_scenarios.py` every time the test suite runs
 
 Simulated operating date for every run: **2026-07-28** (the program never reads the computer's real date).
 
-**Result: 22 of 22 checks passed.**
+**Result: 25 of 25 checks passed.**
 
 | Scenario | What was tested | Expected | Actual | Result |
 |---|---|---|---|---|
+| 1. Normal case: clean_day | The run uses the day's simulated date, never the computer's | 2026-07-28 | 2026-07-28 | PASS |
 | 1. Normal case: clean_day | Orders read from the file | 40 orders, no file errors | 40 orders, 0 file errors | PASS |
 | 1. Normal case: clean_day | Every clean order is booked | 40 booked | 40 booked | PASS |
 | 1. Normal case: clean_day | Nothing is set aside for the coordinator | 0 need you | 0 need you | PASS |
 | 1. Normal case: clean_day | No automatic fixes on clean orders (text clean-up only) | 0 fixes | 0 fixes | PASS |
 | 1. Normal case: clean_day | No carrier declined, so declines cost nothing | $0 cost of declines | $0 cost of declines | PASS |
 | 1. Normal case: clean_day | Answer key | every order as the key says | 40 of 40 as expected | PASS |
+| 2. Different meaningful case: summer_rush_day | The run uses the day's simulated date, never the computer's | 2026-07-28 | 2026-07-28 | PASS |
 | 2. Different meaningful case: summer_rush_day | Every planted failure handled as the answer key says | 66 of 66 | 66 of 66 | PASS |
 | 2. Different meaningful case: summer_rush_day | Clean orders left unchanged | 0 clean orders changed | 0 of 134 changed | PASS |
 | 2. Different meaningful case: summer_rush_day | Orders the first carriers declined are rebooked on the carrier that accepts | 5 of 5 on their designated carrier | 5 of 5 | PASS |
 | 2. Different meaningful case: summer_rush_day | The order every carrier declines goes to Needs you | NEEDS_YOU NO_CARRIER_UNDER_CAP | NEEDS_YOU NO_CARRIER_UNDER_CAP | PASS |
 | 2. Different meaningful case: summer_rush_day | Share of orders needing a person | 15% or less | 10 of 198 (5%) | PASS |
-| 2. Different meaningful case: summer_rush_day | Cost of declines is never negative | $0 or more | $17.04 | PASS |
+| 2. Different meaningful case: summer_rush_day | Cost of declines: extra paid after a decline, never negative | $17.04 ($13.30 + $3.74; the 3 that rebooked cheaper add $0) | $17.04 | PASS |
 | 2. Different meaningful case: summer_rush_day | Identical duplicate copies dropped | 2 dropped | 2 dropped | PASS |
+| 3. Problem cases: problem_files | The run uses the day's simulated date, never the computer's | 2026-07-28 | 2026-07-28 | PASS |
 | 3. Problem cases: problem_files | Bad files rejected whole, one message each | 3 file errors | 3 file errors | PASS |
 | 3. Problem cases: problem_files | orders_missing_column.csv is rejected with a clear message | names the file: missing column | orders_missing_column.csv: missing column(s): weight_lb | PASS |
 | 3. Problem cases: problem_files | orders_empty.csv is rejected with a clear message | names the file: empty file | orders_empty.csv: empty file (headers only, no orders) | PASS |

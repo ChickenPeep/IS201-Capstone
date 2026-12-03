@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import run_day
+from freight_desk.day import load_day
 from freight_desk.answer_check import canon
 from freight_desk.models import BOOKED, NEEDS_YOU
 from freight_desk.report import summary_text
@@ -65,7 +66,8 @@ def cell(text: str) -> str:
 
 def evidence_markdown() -> str:
     """Return the testing-evidence page: intro, the results table, then each day's score and summary."""
-    day = DAY_RESULTS["summer_rush_day"]["operating_date"]
+    days = sorted({DAY_RESULTS[name]["operating_date"] for name in SCENARIOS})
+    day = days[0] if len(days) == 1 else ", ".join(days)
     passed = sum(1 for row in ROWS if row[4])
     lines = [
         "# Freight Desk: testing evidence",
@@ -110,6 +112,10 @@ class ScenarioTest(unittest.TestCase):
         summary, score = run_day.run(SAMPLE / name, out_root)
         errors_file = out_root / name / run_day.INTAKE_ERRORS_FILE
         errors = errors_file.read_text(encoding="utf-8").splitlines() if errors_file.exists() else []
+        expected_day = load_day(SAMPLE / name).operating_date
+        self.check(name, "The run uses the day's simulated date, never the computer's", expected_day.isoformat(),
+                   summary.operating_date.isoformat() if summary.operating_date else "none",
+                   summary.operating_date == expected_day)
         DAY_RESULTS[name] = {
             "operating_date": summary.operating_date.isoformat() if summary.operating_date else "unknown",
             "score": run_day.score_line(score) if score else "No answer key",
@@ -183,8 +189,10 @@ class ThreeScenarios(ScenarioTest):
             share = summary.needs_you / counted if counted else 1.0
             self.check(name, "Share of orders needing a person", "15% or less",
                        f"{summary.needs_you} of {counted} ({share:.0%})", share <= 0.15)
-            self.check(name, "Cost of declines is never negative", "$0 or more",
-                       f"${summary.cost_of_declines:,.2f}", summary.cost_of_declines >= 0)
+            # Rulings 23/24: of the 5 declined orders, two rebooked dearer ($13.30 + $3.74), three cheaper ($0 each).
+            self.check(name, "Cost of declines: extra paid after a decline, never negative",
+                       "$17.04 ($13.30 + $3.74; the 3 that rebooked cheaper add $0)",
+                       f"${summary.cost_of_declines:,.2f}", abs(summary.cost_of_declines - 17.04) < 0.005)
             self.check(name, "Identical duplicate copies dropped", "2 dropped", f"{summary.dropped} dropped",
                        summary.dropped == 2)
 
@@ -224,12 +232,13 @@ class ThreeScenarios(ScenarioTest):
 
 class HeadlessRunTests(unittest.TestCase):
     def test_missing_day_folder_exits_1_without_a_traceback(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = run_day.main(["no_such_day"])
         self.assertEqual(code, 1)
-        self.assertIn("no_such_day", out.getvalue())
-        self.assertNotIn("Traceback", out.getvalue())
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("no_such_day", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
 
     def test_main_prints_summary_and_answer_key_line(self):
         with tempfile.TemporaryDirectory() as tmp:

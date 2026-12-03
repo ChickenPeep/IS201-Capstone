@@ -123,7 +123,9 @@ def read_day_orders(day: Day) -> tuple[list[Order], list[str], list[str]]:
     if day.orders_file.exists():
         files = [day.orders_file]
     else:
-        files = sorted(p for p in day.folder.iterdir() if p.is_file() and p.name not in NOT_ORDER_FILES)
+        files = sorted(p for p in day.folder.iterdir()
+                       if p.is_file() and p.name not in NOT_ORDER_FILES
+                       and not p.name.startswith("."))  # .DS_Store and other hidden files are never orders
     orders, errors, rejected = [], [], []
     for path in files:
         result = read_order_file(path)

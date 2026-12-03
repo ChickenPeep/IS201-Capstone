@@ -85,7 +85,8 @@ def main(argv: list[str] | None = None) -> int:
     folder = find_day(args.day)
     if folder is None:
         names = ", ".join(sorted(p.name for p in SAMPLE_FOLDER.iterdir() if (p / DAY_FILE).is_file()))
-        print(f"No sample day called '{args.day}'. Pick one of: {names}, or give the path to a day folder.")
+        print(f"No sample day called '{args.day}'. Pick one of: {names}, or give the path to a day folder.",
+              file=sys.stderr)
         return 1
 
     out_root = Path(args.out)

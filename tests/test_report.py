@@ -121,6 +121,12 @@ class SummaryTests(unittest.TestCase):
             return report.summary_text(s).split("(")[1].split(")")[0]
 
         self.assertEqual(shown(199, 200), "99%")
+        self.assertEqual(shown(29, 50), "58%")   # 29 / 50 * 100 is 57.99999... as a float: floor in whole numbers
+        self.assertEqual(shown(57, 100), "57%")  # 56.99999... as a float
+        for counted in range(1, 401):  # never one below the true whole percent, for any day up to 400 orders
+            for touchless in range(counted + 1):
+                expected = "100%" if touchless == counted else f"{touchless * 100 // counted}%"
+                self.assertEqual(shown(touchless, counted), expected, (touchless, counted))
         self.assertEqual(shown(1999, 2000), "99%")
         self.assertEqual(shown(200, 200), "100%")
         self.assertEqual(shown(188, 198), "94%")  # 94.9 floors
