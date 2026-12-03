@@ -104,7 +104,7 @@ class Quote:
 
 
 # Order fields that hold dates or sets, so to_dict/from_dict know what to convert.
-ORDER_DATE_FIELDS = ("ship_date", "due_date", "delivery_date")
+ORDER_DATE_FIELDS = ("ship_date", "due_date", "delivery_date", "requested_ship_date")
 ORDER_SET_FIELDS = ("confirmed", "blocked_fixes")
 
 
@@ -138,6 +138,7 @@ class Order:
     benchmark: float | None = None
     entered_price: float | None = None
     delivery_date: date | None = None
+    requested_ship_date: date | None = None  # the ship date before booking moved it past a closure
     order_id: str = ""  # the store's key: the PO, or "<PO>#2", "<PO>#3" for later copies of the same PO
 
     def to_dict(self) -> dict:

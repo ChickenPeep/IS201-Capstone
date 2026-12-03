@@ -432,6 +432,8 @@ class Engine:
         order.benchmark = result.benchmark
         order.delivery_date = q.delivery_date
         order.ship_date = q.ship_date  # may be later than planned, so it arrives after a closure
+        moved = planned_ship is not None and q.ship_date != planned_ship
+        order.requested_ship_date = planned_ship if moved else None  # put back if the booking is cancelled
         order.entered_price = self._entered_price(order) if weight_was_fixed else None
         order.status = BOOKED
         self._clear_queue_fields(order)
@@ -545,6 +547,7 @@ class Engine:
         self._decide(order, "accept_suggestion",
                      f"Used the suggested {label}: {_show(fix.before)} → {_show(fix.after)}",
                      {"code": fix.code, "field": fix.field, "before": fix.before, "after": fix.after})
+        self._unbook_for_change(order)
         rules.apply_fix(order, fix)
         order.suggestion = None
         self._reprocess(order)
@@ -567,6 +570,7 @@ class Engine:
         label = FIELD_LABELS.get(field, field)
         if value is None or value == "":
             raise ValueError(EDIT_HINTS.get(field, f"The {label} can't be blank"))
+        self._unbook_for_change(order)  # first, so putting back the booking's ship date can't undo the edit
         before = getattr(order, field)
         setattr(order, field, value)
         clean_order(order)  # the same clean-up an arriving order gets
@@ -662,8 +666,7 @@ class Engine:
             raise ValueError("This fix has already been undone")
         now = self.clock.now()
         field, before, after = fix["field"], fix["before"], fix["after"]
-        moved_by_booking = field == "ship_date" and order.status == BOOKED  # booking may push the ship date later
-        if self._field_value(order, field) != after and not moved_by_booking:
+        if self._field_value(order, field) != after:
             raise ValueError("This field was changed after the fix — edit it instead")
         label = FIELD_LABELS.get(field, field)
         self._decide(order, "undo_fix",
@@ -682,9 +685,11 @@ class Engine:
 
     @staticmethod
     def _field_value(order: Order, field: str) -> object:
-        """Return the order's value for a fix's field (all four address parts as a dict for an address fix)."""
+        """Return the order's own value for a fix's field: all four parts for an address, the pre-booking ship date."""
         if field == "address":
             return {name: getattr(order, name) for name in ADDRESS_FIELDS}
+        if field == "ship_date" and order.requested_ship_date is not None:
+            return order.requested_ship_date  # a closure moved ship_date at booking; this is what the fix set
         return getattr(order, field)
 
     def options_for(self, order_id: str) -> list[dict]:
@@ -776,6 +781,12 @@ class Engine:
         if self._check_one(order, now) == READY:
             self._book_ready([order], now)
 
+    def _unbook_for_change(self, order: Order) -> None:
+        """Cancel a booked order's booking before the coordinator changes its data (it is re-booked afterwards)."""
+        if order.status == BOOKED:
+            self._unbook(order, self.clock.now())
+            order.status = NEW
+
     def _unbook(self, order: Order, now: datetime) -> None:
         """Cancel the order's booking, give the carrier's slot back and clear the booking from the order (caller saves)."""
         booking = next((b for b in self.store.bookings() if b["order_id"] == order.order_id), None)
@@ -793,6 +804,9 @@ class Engine:
         order.benchmark = None
         order.delivery_date = None
         order.entered_price = None
+        if order.requested_ship_date is not None:
+            order.ship_date = order.requested_ship_date  # the closure move belonged to the booking
+            order.requested_ship_date = None
 
 
 def _choice(label: str, action: str, **args: str) -> dict:

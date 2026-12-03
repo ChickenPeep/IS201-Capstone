@@ -84,8 +84,11 @@ class ModelTests(unittest.TestCase):
             benchmark=400.0,
             entered_price=410.0,
             delivery_date=date(2026, 7, 30),
+            requested_ship_date=date(2026, 7, 27),
         )
-        restored = Order.from_dict(json.loads(json.dumps(order.to_dict())))
+        data = json.loads(json.dumps(order.to_dict()))
+        self.assertEqual(data["requested_ship_date"], "2026-07-27")
+        restored = Order.from_dict(data)
         self.assertEqual(restored, order)
 
     def test_order_defaults_round_trip(self):
@@ -96,6 +99,7 @@ class ModelTests(unittest.TestCase):
             arrival_time="08:00",
         )
         self.assertEqual(order.status, "NEW")
+        self.assertIsNone(order.requested_ship_date)
         self.assertEqual(BOOKED, "BOOKED")
         restored = Order.from_dict(json.loads(json.dumps(order.to_dict())))
         self.assertEqual(restored, order)

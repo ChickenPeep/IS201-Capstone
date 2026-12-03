@@ -49,9 +49,11 @@ class StoreOrderTests(unittest.TestCase):
             confirmed={"ZIP_CITY"},
             blocked_fixes={"PALLETS"},
             entered={"weight_lb": "1,800"},
+            requested_ship_date=date(2026, 7, 29),
         )
         self.store.save_order(order)
         self.assertEqual(self.store.get_order("10001"), order)
+        self.assertEqual(self.store.get_order("10001").requested_ship_date, date(2026, 7, 29))
 
     def test_get_missing_order_is_none(self):
         self.assertIsNone(self.store.get_order("nope"))

@@ -413,6 +413,56 @@ class ActionTests(unittest.TestCase):
         self.assertFalse(self.store.fixes("10001")[0]["undone"])
         self.assertEqual(self.store.get_order("10001").weight_lb, 1750.0)
 
+    def past_ship_date_booked(self, engine):
+        """Book an order whose past ship date (7/20) was fixed to 7/29 and then moved to 7/30 for the closure."""
+        engine.ingest([make_order(ship_date=date(2026, 7, 20))])
+        engine.tick()
+        order = self.store.get_order("10001")
+        [fix] = self.store.fixes("10001")
+        self.assertEqual((fix["field"], fix["before"], fix["after"]), ("ship_date", date(2026, 7, 20), date(2026, 7, 29)))
+        self.assertEqual((order.status, order.ship_date), (BOOKED, date(2026, 7, 30)))
+        self.assertEqual(order.requested_ship_date, date(2026, 7, 29))
+        return order, fix
+
+    def test_undo_refused_after_the_ship_date_was_edited(self):
+        engine = self.engine()
+        _, fix = self.past_ship_date_booked(engine)
+        engine.edit_field("10001", "ship_date", "2026-08-05")
+        edited = self.store.get_order("10001")
+        self.assertEqual(edited.status, BOOKED)
+        self.assertEqual(edited.requested_ship_date or edited.ship_date, date(2026, 8, 5))  # the edit stuck
+        with self.assertRaisesRegex(ValueError, "^This field was changed after the fix"):
+            engine.undo_fix("10001", fix["id"])
+        self.assertEqual(self.store.get_order("10001"), edited)
+        self.assertFalse(self.store.fixes("10001")[0]["undone"])
+        self.assertEqual(len(self.store.bookings()), 1)
+
+    def test_undo_a_ship_date_fix_on_a_closure_shifted_booking(self):
+        engine = self.engine()
+        order, fix = self.past_ship_date_booked(engine)
+        carrier = order.carrier_id
+        engine.undo_fix("10001", fix["id"])
+        order = self.store.get_order("10001")
+        self.assertEqual(order.status, NEEDS_YOU)
+        self.assertEqual(order.reason_code, "FIX_UNDONE")
+        self.assertEqual(order.ship_date, date(2026, 7, 20))
+        self.assertIsNone(order.requested_ship_date)
+        self.assertEqual(self.store.used(carrier, date(2026, 7, 30)), 0)
+        self.assertEqual(self.store.bookings(), [])
+        decision = self.store.decisions("10001")[-1]["detail"]
+        self.assertIn("2026-07-20", decision)
+        self.assertIn("2026-07-29", decision)
+
+    def test_hold_puts_back_the_requested_ship_date_and_undo_still_works(self):
+        engine = self.engine()
+        _, fix = self.past_ship_date_booked(engine)
+        engine.hold("10001")
+        order = self.store.get_order("10001")
+        self.assertEqual(order.ship_date, date(2026, 7, 29))
+        self.assertIsNone(order.requested_ship_date)
+        engine.undo_fix("10001", fix["id"])
+        self.assertEqual(self.store.get_order("10001").ship_date, date(2026, 7, 20))
+
     # ------------------------------------------------------------ the options a queue item offers
 
     def test_options_for_new_destination(self):

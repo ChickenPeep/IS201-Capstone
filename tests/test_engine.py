@@ -77,6 +77,7 @@ class EngineTests(unittest.TestCase):
         engine.tick()
         order = self.store.get_order("10001")
         self.assertEqual(order.ship_date, date(2026, 7, 30))
+        self.assertEqual(order.requested_ship_date, date(2026, 7, 29))  # remembered for an unbooking
         self.assertEqual(self.store.used(order.carrier_id, date(2026, 7, 30)), 1)
         booked = [e for e in self.store.events("10001") if e["kind"] == "BOOKED"][0]
         self.assertIn("2026-07-30", booked["message"])
