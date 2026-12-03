@@ -12,13 +12,13 @@ from datetime import date, datetime
 from typing import Protocol
 
 from freight_desk import rules
-from freight_desk.carriers import NO_CAPACITY, Responses, RoundResult, book_round, eligible_quotes
+from freight_desk.carriers import NO_CAPACITY, NO_CARRIER, NO_CARRIER_UNDER_CAP, Responses, RoundResult, book_round, eligible_quotes
 from freight_desk.cleanup import clean_order
 from freight_desk.intake import REQUIRED_COLUMNS, parse_field, parse_weight
 from freight_desk.models import BOOKED, CANCELLED, DROPPED, HELD, NEEDS_YOU, NEW, READY, Fix, Order, Quote
-from freight_desk.pricing import needs_liftgate, quote
+from freight_desk.pricing import DEADLINE_UNREACHABLE, SCHOOL_CLOSED, needs_liftgate, quote
 from freight_desk.reference import Reference
-from freight_desk.rules import address, dates_rules, weight
+from freight_desk.rules import address, dates_rules, duplicates, weight
 from freight_desk.rules.address import ADDR_NEW_DESTINATION, ADDR_ZIP_WRONG, ADDRESS_FIELDS
 from freight_desk.rules.runner import run_order_checks
 from freight_desk.settings import Settings
@@ -124,6 +124,12 @@ CONFIRMATION_FAMILIES = (
          dates_rules.DATES_BACKWARDS},
     ),
 )
+
+# Problems a coordinator may OK as entered: every code the order checks can raise (COULD_NOT_SETTLE aside).
+CONFIRMABLE = set().union(*(family for _, family in CONFIRMATION_FAMILIES)) | {duplicates.DUPLICATE_PO}
+
+# Booking reasons where picking a carrier by hand is the answer; anything else means the details need fixing first.
+CARRIER_CHOICE_REASONS = {NO_CARRIER_UNDER_CAP, NO_CARRIER, SCHOOL_CLOSED, DEADLINE_UNREACHABLE}
 
 # Statuses no coordinator action can change.
 CLOSED = {CANCELLED: "This order is cancelled", DROPPED: "This order was dropped as an identical copy"}
@@ -296,16 +302,16 @@ class Engine:
     # ---------------------------------------------------------------- the order checks
 
     def _context(self, order: Order | None = None) -> rules.Context:
-        """Build the rules' context; for an order, "existing" is the earlier live order with its PO number."""
+        """Build the rules' context; for an order, "existing" is the earlier live (not dropped or cancelled) order with its PO."""
 
         def existing(po_number: str) -> Order | None:
-            """Return the oldest order with this PO that arrived before the one being checked and isn't dropped."""
+            """Return the oldest order with this PO that arrived before the one being checked and isn't dropped or cancelled."""
             if order is None:
                 return None
             for other in self.store.orders_with_po(po_number):
                 if other.order_id == order.order_id:
                     return None  # only orders that arrived earlier count, never the order itself
-                if other.status != DROPPED:
+                if other.status not in (DROPPED, CANCELLED):
                     return other
             return None
 
@@ -546,8 +552,8 @@ class Engine:
     def confirm(self, order_id: str, code: str) -> None:
         """OK the order as entered for one problem code (e.g. a new destination) and send it back through the loop."""
         order = self._open(order_id)
-        if not code:
-            raise ValueError("Say which problem is OK as entered")
+        if code not in CONFIRMABLE:
+            raise ValueError("That can't be OK'd as entered: only a problem the order checks found can be")
         self._decide(order, "confirm", f"OK as entered: {reason_text(code)}", {"code": code})
         order.confirmed.add(code)
         self._reprocess(order)
@@ -580,6 +586,8 @@ class Engine:
         order = self._open(order_id)
         if order.status == BOOKED:
             raise ValueError("This order is already booked")
+        if order.status != NEEDS_YOU or order.reason_code not in CARRIER_CHOICE_REASONS:
+            raise ValueError(f"Fix the order's details first: {reason_text(order.reason_code)}")
         carrier = next((c for c in self.ref.carriers if c.carrier_id == carrier_id), None)
         if carrier is None:
             raise ValueError(f"There is no carrier {carrier_id}")
@@ -654,6 +662,9 @@ class Engine:
             raise ValueError("This fix has already been undone")
         now = self.clock.now()
         field, before, after = fix["field"], fix["before"], fix["after"]
+        moved_by_booking = field == "ship_date" and order.status == BOOKED  # booking may push the ship date later
+        if self._field_value(order, field) != after and not moved_by_booking:
+            raise ValueError("This field was changed after the fix — edit it instead")
         label = FIELD_LABELS.get(field, field)
         self._decide(order, "undo_fix",
                      f"Undid the automatic fix to the {label}: back to {_show(before)} from {_show(after)}",
@@ -668,6 +679,13 @@ class Engine:
         self._to_needs_you(order, FIX_UNDONE, f"The automatic fix to the {label} was undone",
                            [f"Before the fix: {_show(before)}", f"The fix had changed it to: {_show(after)}"],
                            offer_again)
+
+    @staticmethod
+    def _field_value(order: Order, field: str) -> object:
+        """Return the order's value for a fix's field (all four address parts as a dict for an address fix)."""
+        if field == "address":
+            return {name: getattr(order, name) for name in ADDRESS_FIELDS}
+        return getattr(order, field)
 
     def options_for(self, order_id: str) -> list[dict]:
         """Return the choices that fit the order, recommended first, each {"label", "action", "args"} (+ "primary")."""
@@ -699,15 +717,19 @@ class Engine:
                 _choice(f"Keep the {label} as {_show(suggestion['before'])}", "confirm", code=suggestion["code"]),
                 _choice(f"Use the fixed {label}, {_show(suggestion['after'])}", "accept_suggestion"),
             ], []
+        if code == duplicates.DUPLICATE_PO:
+            return [_choice("Book as a separate order", "confirm", code=code)], []
+        prices = {o.get("label"): o.get("price") for o in order.options}
         if code == ADDR_NEW_DESTINATION:
-            choices = [_choice("Book as ordered", "confirm", code=code)]
+            choices = [_choice(_priced("Book as ordered", prices.get(AS_ORDERED)), "confirm", code=code)]
             if suggestion:
-                choices.append(_choice("Use suggested address", "accept_suggestion"))
+                label = _priced("Use suggested address", prices.get(SUGGESTED_ADDRESS))
+                choices.append(_choice(label, "accept_suggestion"))
             return choices, []
         choices = [_choice("Use suggested fix", "accept_suggestion")] if suggestion else []
         if code == ADDR_ZIP_WRONG:
-            if any(o.get("label") == AS_ORDERED and o.get("price") is not None for o in order.options):
-                choices.append(_choice("Book as ordered", "confirm", code=code))
+            if prices.get(AS_ORDERED) is not None:
+                choices.append(_choice(_priced("Book as ordered", prices[AS_ORDERED]), "confirm", code=code))
             return choices, []
         said_no = self._declined_carriers(order.order_id)
         declined = []
@@ -715,10 +737,11 @@ class Engine:
             if option.get("carrier_id") and option.get("price") is not None:
                 label = f"Book {option['carrier_name']} {_money(option['price'])}"
                 if option["carrier_id"] in said_no:
-                    declined.append(_choice(f"{label} (declined earlier)", "choose_carrier",
-                                            carrier_id=option["carrier_id"]))
-                else:
-                    choices.append(_choice(label, "choose_carrier", carrier_id=option["carrier_id"]))
+                    label += " (declined earlier)"
+                choice = _choice(label, "choose_carrier", carrier_id=option["carrier_id"])
+                if option.get("above_cap"):
+                    choice["above_cap"] = True  # the GUI asks "are you sure?" before booking above the cap
+                (declined if option["carrier_id"] in said_no else choices).append(choice)
         return choices, declined
 
     def _declined_carriers(self, order_id: str) -> set[str]:
@@ -775,3 +798,8 @@ class Engine:
 def _choice(label: str, action: str, **args: str) -> dict:
     """Build one queue choice: the button text, the Engine method to call and its keyword arguments after order_id."""
     return {"label": label, "action": action, "args": args}
+
+
+def _priced(label: str, price: float | None) -> str:
+    """Add a price to a choice's label, e.g. "Book as ordered · $1,180.00" (left as is when it couldn't be priced)."""
+    return label if price is None else f"{label} · {_money(price)}"

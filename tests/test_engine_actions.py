@@ -243,6 +243,27 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(order.status, BOOKED)
         self.assertIn("after the due date", self.store.decisions("10001")[-1]["detail"])
 
+    def test_choose_carrier_refused_while_the_details_fail_the_checks(self):
+        engine = self.engine()
+        engine.ingest([make_order(due_date=date(2026, 7, 20))])  # due before it ships
+        engine.tick()
+        self.assertEqual(self.store.get_order("10001").reason_code, "DATES_BACKWARDS")
+        with self.assertRaisesRegex(ValueError, "^Fix the order's details first: Due date before ship date"):
+            engine.choose_carrier("10001", "BADG")
+        self.assertEqual(self.store.get_order("10001").status, NEEDS_YOU)
+        self.assertEqual(self.store.bookings(), [])
+        self.assertEqual(self.store.decisions(), [])
+
+    def test_choose_carrier_refused_for_an_unconfirmed_new_destination(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        with self.assertRaisesRegex(ValueError, "^Fix the order's details first: "):
+            engine.choose_carrier("10001", "BADG")
+        engine.hold("10001")
+        with self.assertRaisesRegex(ValueError, "^Fix the order's details first: "):
+            engine.choose_carrier("10001", "BADG")
+        self.assertEqual(self.store.bookings(), [])
+
     # ------------------------------------------------------------ hold, release, cancel
 
     def test_hold_release_cancel(self):
@@ -275,6 +296,51 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(self.store.get_order("10001").status, CANCELLED)
         self.assertEqual(self.store.bookings(), [])
         self.assertEqual(self.store.used(carrier, ship), 0)
+
+    # ------------------------------------------------------------ duplicates and confirmations
+
+    def test_a_different_copy_can_be_booked_as_a_separate_order(self):
+        engine = self.engine()
+        engine.ingest([make_order(), make_order(pallets=4, weight_lb=2400.0)])
+        engine.tick()
+        copy = self.store.get_order("10001#2")
+        self.assertEqual(copy.reason_code, "DUPLICATE_PO")
+        options = engine.options_for("10001#2")
+        self.assertEqual(options[0]["label"], "Book as a separate order")
+        self.assertEqual((options[0]["action"], options[0]["args"]), ("confirm", {"code": "DUPLICATE_PO"}))
+        self.assertTrue(options[0].get("primary"))
+        engine.confirm("10001#2", "DUPLICATE_PO")
+        self.assertEqual(self.store.get_order("10001#2").status, BOOKED)
+        self.assertEqual(len(self.store.bookings()), 2)
+
+    def test_a_cancelled_original_no_longer_makes_a_duplicate(self):
+        engine = self.engine()
+        engine.ingest([make_order(), make_order(pallets=4, weight_lb=2400.0)])
+        engine.tick()
+        self.assertEqual(self.store.get_order("10001#2").reason_code, "DUPLICATE_PO")
+        engine.cancel("10001")
+        engine.hold("10001#2")
+        engine.release("10001#2")
+        copy = self.store.get_order("10001#2")
+        self.assertEqual(copy.status, BOOKED)
+        self.assertNotIn("DUPLICATE_PO", copy.confirmed)
+
+    def test_edits_never_rewrite_what_was_entered(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        entered = dict(self.store.get_order("10001").entered)
+        engine.edit_field("10001", "street", "1200 Oak St")
+        self.assertEqual(self.store.get_order("10001").entered, entered)
+
+    def test_confirm_refuses_codes_that_are_not_rule_problems(self):
+        engine = self.engine()
+        self.queued_new_destination(engine)
+        for code in ("UNPRICEABLE", "CHECK_FAILED", "FIX_UNDONE", "NO_CARRIER_UNDER_CAP", "SCHOOL_CLOSED",
+                     "COULD_NOT_SETTLE", "SOMETHING_ELSE", ""):
+            with self.assertRaises(ValueError, msg=code):
+                engine.confirm("10001", code)
+        self.assertEqual(self.store.get_order("10001").confirmed, set())
+        self.assertEqual(self.store.decisions(), [])
 
     # ------------------------------------------------------------ undoing an automatic fix
 
@@ -336,6 +402,17 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(order.weight_lb, 1800.0)
         self.assertEqual(order.status, BOOKED)
 
+    def test_undo_refused_when_the_field_changed_after_the_fix(self):
+        engine = self.engine()
+        engine.ingest([make_order(weight_lb=18000.0)])
+        engine.tick()
+        [fix] = self.store.fixes("10001")
+        engine.edit_field("10001", "weight_lb", "1750")
+        with self.assertRaisesRegex(ValueError, "^This field was changed after the fix"):
+            engine.undo_fix("10001", fix["id"])
+        self.assertFalse(self.store.fixes("10001")[0]["undone"])
+        self.assertEqual(self.store.get_order("10001").weight_lb, 1750.0)
+
     # ------------------------------------------------------------ the options a queue item offers
 
     def test_options_for_new_destination(self):
@@ -343,10 +420,13 @@ class ActionTests(unittest.TestCase):
         self.queued_new_destination(engine)
         options = engine.options_for("10001")
         labels = [o["label"] for o in options]
-        for label in ("Book as ordered", "Use suggested address", "Hold", "Cancel"):
+        order = self.store.get_order("10001")
+        prices = {o["label"]: o["price"] for o in order.options}
+        self.assertEqual(labels[0], f"Book as ordered · ${prices['As ordered']:,.2f}")
+        self.assertEqual(labels[1], f"Use suggested address · ${prices['Suggested address']:,.2f}")
+        for label in ("Hold", "Cancel"):
             self.assertIn(label, labels)
         self.assertTrue(any(label.startswith("Edit") for label in labels))
-        self.assertEqual(labels[0], "Book as ordered")
         self.assertTrue(options[0].get("primary"))
         self.assertEqual(sum(1 for o in options if o.get("primary")), 1)
         self.assertEqual(labels[-2:], ["Hold", "Cancel"])
@@ -372,6 +452,11 @@ class ActionTests(unittest.TestCase):
         self.assertTrue(options[0].get("primary"))
         for option in carrier_options:
             self.assertNotIn(option["args"]["carrier_id"], option["label"])
+        # With a 0% cap every carrier but the cheapest is above it; the GUI asks "are you sure?" for those.
+        by_carrier = {o["args"]["carrier_id"]: o for o in carrier_options}
+        self.assertNotIn("above_cap", by_carrier[cheapest["carrier_id"]])
+        for option in (second, _third):
+            self.assertIs(by_carrier[option["carrier_id"]]["above_cap"], True)
 
     def test_a_carrier_that_declined_is_labelled_and_never_primary(self):
         engine = self.engine(DeclineAll(), Settings(coordinator_name="Dana", price_cap_pct=0.0))
