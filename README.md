@@ -126,7 +126,7 @@ the files it rejected. The run keeps its own database, so it never touches the w
 python -m unittest discover -s tests
 ```
 
-About 490 tests, finishing in under a minute with `OK`. Add `-v` to see each test's name. On a
+About 520 tests, finishing in under a minute with `OK`. Add `-v` to see each test's name. On a
 Python without tkinter the three window-test files are skipped and everything else still runs.
 
 ## Sample data
