@@ -6,3 +6,5 @@ freight_desk.db
 output/
 data/inbox/*
 !data/inbox/.gitkeep
+.superpowers/
+design-preview/

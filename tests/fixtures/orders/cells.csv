@@ -1,0 +1,5 @@
+po_number,customer_id,school_name,street,city,state,zip,sku,pallets,weight_lb,order_value_usd,ship_date,due_date,arrival_time
+20001,C001,Oak Ridge Elementary,1200 OAK ST,OSHKOSH,WI,54901,PAP-100,2,12OO,4800,2026-07-28,2026-08-14,09:15
+20002,C001,Oak Ridge Elementary,1200 OAK ST,OSHKOSH,WI,54901,PAP-100,3,"1,800",4800,7/28/2026,8/14/2026,09:15
+20003,C001,Oak Ridge Elementary,1200 OAK ST,OSHKOSH,WI,54901,PAP-100,3,1800 lb,4800,soon,2026-02-30,09:15
+20004,C001,Oak Ridge Elementary,1200 OAK ST,OSHKOSH,WI,54901,PAP-100,two,1800 LBS,4800,,,09:15

@@ -1,0 +1,4 @@
+customer_id,street,city,state,zip,has_dock,receiving_hours,closed_from,closed_to
+C001,1200 OAK ST,OSHKOSH,WI,54901,Y,7:00-15:00,2026-07-27,2026-07-31
+C002,880 COMMERCE DR,APPLETON,WI,54914,N,8:00-14:00,,
+C003,2222 E WASHINGTON AVE,MADISON,WI,53703,Y,7:00-16:00,,

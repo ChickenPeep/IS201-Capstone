@@ -1,6 +1,7 @@
 # Freight Desk: design
 
-**IS201 capstone, Gabriel + Sophie. Status: DRAFT, waiting for approval. Nothing is built yet.**
+**IS201 capstone, Gabriel + Sophie. Status: Approved and built.** Where the build differs from the plan
+below, §15 "As built" says how.
 Due Tue Dec 15, 9:30 AM (project). Presentation Thu Dec 17, 9:40 AM.
 
 > Marks used below: **[decided]** means Gabriel or Sophie said it. **[Claude's call]** means a default
@@ -247,8 +248,8 @@ become identical. That's **not** counted as a fix. It's logged once as "cleaned"
 | `WEIGHT_MISSING` | blank, zero or negative | Pallets × `lb_per_pallet` from the product list → fill in, labeled **"estimated"** [Claude's call] | (pallets also missing) "No weight or pallets" |
 | `WEIGHT_DECIMAL` | weight ÷ expected ≈ **10** or **0.1** (within ±8%) | Ratio + product list → divide/multiply by 10 (**Sophie's missing decimal**) | |
 | `WEIGHT_UNITS` | weight ÷ expected ≈ **0.4536** (kg entered as lb) | Ratio + product list → convert | |
-| `WEIGHT_PALLET_MISMATCH` | weight outside ±25% of expected, not a clean ratio | Weight ÷ `lb_per_pallet` lands within ±10% of a whole number N → **pallets** were wrong, set to N | "Weight and pallets disagree" + what each implies |
-| `PALLETS_MISSING` | blank or zero | Weight ÷ `lb_per_pallet` within ±10% of whole N → set to N | |
+| `WEIGHT_PALLET_MISMATCH` | weight outside ±25% of expected, not a clean ratio | Weight ÷ `lb_per_pallet` lands within 0.1 pallet of a whole number N (N no more than 10) → **pallets** were wrong, set to N | "Weight and pallets disagree" + what each implies |
+| `PALLETS_MISSING` | blank or zero | Weight ÷ `lb_per_pallet` within 0.1 pallet of a whole number N (N no more than 10) → set to N | |
 | `TOO_BIG_FOR_LTL` | after fixes, > 12,000 lb or > 10 pallets, or any pallet > 2,500 lb | Never: it needs a full truck, which is out of scope | "Too big for a shared truck, book a full truck by hand" |
 | `SHIP_DATE_MISSING` / past | blank, or before today | Company rule: next business day, logged [Claude's call] | |
 | `DUE_DATE_MISSING` | blank | Company rule: 3 business days before that school's `first_day_of_school`, logged [Claude's call] | |
@@ -258,7 +259,7 @@ become identical. That's **not** counted as a fix. It's logged once as "cleaned"
 
 `receiving_hours` is shown on the order panel for the coordinator. No rule uses it [Claude's call].
 "Address history" evidence comes from `order_history.csv` (§6.1).
-| `DUPLICATE_PO` | PO number seen before | Identical contents → drop the copy, logged | Different contents → "Duplicate PO number, contents differ" |
+| `DUPLICATE_PO` | PO number seen before | Identical contents (ignoring spaces, capitals and the time it arrived) → drop the copy, logged | Different contents → "Duplicate PO number, contents differ" |
 
 Thresholds live in `settings.json` and get tuned against the answer key [builder].
 
@@ -277,8 +278,9 @@ Thresholds live in `settings.json` and get tuned against the answer key [builder
   **not** against the original quote, which was built on bad data.
 - **Price cap:** never book above **benchmark + 10%** [Claude's call, set in `settings.json`].
 - The report shows **"price error caught"** (what the order would have been priced at with the data as
-  entered, minus the corrected price, where both can be computed) and **"cost of declines"** (booked
-  price minus benchmark) separately.
+  entered, minus the corrected price, where both can be computed) and **"cost of declines"** separately.
+  Cost of declines only counts orders a carrier turned down: for each, the booked price minus the price
+  of the first carrier offered, never below $0. A day with no declines shows $0.
 
 ### 7.5 Carrier matching
 
@@ -378,21 +380,26 @@ to at the start of the GUI step [decided: Gabriel owns the look].
 
 ```
 README.md                 what it does, install, run (Windows + Mac), sample data, tests
-requirements.txt          pandas, seaborn
+requirements.txt          pandas>=2.0, seaborn>=0.13
 app.py                    opens the window
 run_day.py                headless: process a sample day, print summary, write report
 freight_desk/
+  startup.py              plain start-up checks (Python version, tkinter, packages)
   settings.py             loads settings.json
+  models.py dates.py      the order record and statuses; business-day dates
+  reference.py            loads the reference tables
   intake.py               read + validate order files
   cleanup.py              text standardization (§7.2)
-  checks.py               detect failures (§7.3)
-  fixes.py                confident fixes + evidence (§7.1, §7.3)
+  rules/                  detect failures and make confident fixes with evidence (§7.1, §7.3):
+                          runner.py (passes), address.py, weight.py, dates_rules.py, duplicates.py
   pricing.py              distance, LTL price, fees, transit (§7.4)
   carriers.py             filters, scoring, hardest-first, offers, declines (§7.5)
   engine.py               the recovery loop, statuses, re-run passes (§7)
   store.py                sqlite: orders, events, decisions, bookings, capacity
   report.py               pandas summary + seaborn chart (§9)
-  gui/                    tkinter tabs (§10)
+  clock.py day.py         the simulated clock and sample-day feed (§6.4, §6.5)
+  answer_check.py         scores a run against the day's answer key
+  gui/                    tkinter screens (§10)
 data/reference/ data/sample/ data/inbox/
 tools/make_sample_data.py fixed-seed generator + answer keys
 tests/
@@ -418,3 +425,49 @@ Not code, but the design makes these easy:
 Exact similarity thresholds and tolerances (tune against the answer key), rate-table numbers, fee
 amounts, transit formula details, inbox-check interval, widget specifics, sample-data volumes within
 the ranges given.
+
+## 15. As built
+
+The build follows this design. These are the places where building it changed or sharpened the plan,
+one line each, in plain words:
+
+- **Pallet counts.** A weight "proves" a pallet count only when it lands within 0.1 pallet of a whole
+  number, not within 10%, so a big order can't prove almost any count.
+- **Two stories, no guess.** When a slipped decimal (or kg typed as lb) and a different pallet count
+  both explain a weight, the order is set aside with both readings instead of picking one.
+- **Shared-truck limit.** A pallet count above 10 is never taken as proof of anything.
+- **Street spelling.** A street is corrected only when the house number matches exactly; a different
+  number is treated as a possible new destination, with the known address offered as a suggestion.
+- **Suites.** A trailing suite, unit or room number doesn't make an address look new.
+- **Settling.** An order whose checks come back clean after the last pass is settled, not "couldn't settle".
+- **Duplicate POs.** A second copy of a PO is kept as its own record (PO#2), so both can be seen.
+  Copies are compared on what was ordered, not on when they arrived, so a re-sent PO is dropped.
+  A copy with different contents can be booked as a separate order; a cancelled order never counts
+  as the earlier copy.
+- **Price cap.** A carrier priced above the cap is skipped and the next carrier under the cap is still
+  offered; the cap is a ceiling, not a stop.
+- **Price error caught.** The "as entered" price ignores carrier capacity and weight limits, because it
+  is a what-if price.
+- **Cost of declines.** Only orders a carrier turned down count: booked price minus the first carrier
+  offered, never below $0 (§7.4).
+- **Picking a carrier.** The coordinator can choose a carrier only when the reason is about carriers
+  (no carrier fits, none under the cap, school closed, can't make the date). A carrier that already said no is marked
+  "(declined earlier)" and is never the recommended choice.
+- **Edits.** A typed edit is read exactly the way an order file is read, and it clears earlier OKs only
+  for the part of the order it changed (address, weight or dates).
+- **Undo.** An undone fix is never suggested again on its own; Needs you shows both values. When the
+  fix had filled a blank, using the fixed value is the recommended choice, since a blank can't be
+  priced. A dropped or cancelled order is closed, so its fixes show no Undo.
+- **Closures.** If a booking that moved the ship date for a school closure is cancelled (by Hold or
+  Undo), the original ship date comes back.
+- **Hold.** A held order shows Release, Edit and Cancel on the All orders screen.
+- **Keyboard safety.** A held-down key acts once: a key press within 750 ms of the last one does
+  nothing, and after a decision the keyboard goes to the queue list, not the next order's button.
+- **Look.** Everything is Python: four built-in looks (`dispatch`, `night`, `bus`, `clean`) chosen in
+  `settings.json`, all with readable contrast, and the report chart drawn live inside the window.
+- **Chart.** One bar per failure type, split into fixed automatically and set aside.
+- **Windows.** Font points are drawn as pixels (13pt = 13px), the same layout as on the Mac, so no
+  display scaling can clip a label (text is smaller on high-DPI laptops), and touchpad scrolling moves
+  in whole steps.
+- **Start-up.** An old Python, a missing tkinter or package, or a broken `settings.json` ends in one
+  plain sentence instead of an error dump.

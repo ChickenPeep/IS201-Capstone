@@ -1,0 +1,8 @@
+po_number,planted,expected_outcome,expected_field,expected_value,expected_reason,order_id
+4700001,clean,booked,,,,4700001
+4700002,WEIGHT_MISSING,booked,weight_lb,1200,,4700002
+4700003,clean,booked,,,,4700003
+4700004,SHIP_DATE_MISSING,booked,ship_date,2026-07-29,,4700004
+4700005,clean,booked,,,,4700005
+4700011,clean,booked,,,,4700011
+4700011,DUPLICATE_PO,needs_you,,,DUPLICATE_PO,4700011#2

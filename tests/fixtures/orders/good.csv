@@ -1,0 +1,3 @@
+po_number,customer_id,school_name,street,city,state,zip,sku,pallets,weight_lb,order_value_usd,ship_date,due_date,arrival_time
+ 10482 ,C001,Oak Ridge Elementary,1200 Oak Street.,Oshkosh,WI,54901-1234,pap-100,2,"1,200",4800,2026-07-28,8/14/2026,09:15
+10483,C003,Madison East High School,"2222 East Washington Avenue, Suite 4",Madison,WI,53703,ART-220,3,1350 lb,5200.50,7/29/2026,2026-08-20,09:30

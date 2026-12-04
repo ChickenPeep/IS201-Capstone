@@ -1,0 +1,7 @@
+sku,description,freight_class,lb_per_pallet
+PAP-100,Copy and construction paper,55,900
+NTB-150,Spiral notebooks and binders,60,750
+LIB-260,Library and reading books,65,800
+SCI-400,Science lab kits,70,550
+ART-220,Art supply kits,85,450
+FUR-310,Student desks and chairs,100,300

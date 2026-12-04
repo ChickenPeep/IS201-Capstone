@@ -1,0 +1,11 @@
+order_id,po_number,school,due_date,size,reason,evidence
+4600059,4600059,Wrenhaven Glen High School,2026-07-28,"3 pallets · 2,179 lb · $1,900",Due date before ship date,"Due date before ship date: due 2026-07-28, ships 2026-07-30"
+4600041,4600041,Pinewhistle Middle School,2026-07-30,"8 pallets · 2,228 lb · $2,500",Can't make the date: no carrier delivers by the due date,"Order due 2026-07-30; the fastest carrier, Prairie Line, arrives 2026-07-31"
+4600030,4600030,Kestrelwick High School,2026-08-06,"4 pallets · 1,127 lb · $4,300",School closed: it can't arrive before the due date,"School closed 2026-07-30 to 2026-08-06, order due 2026-08-06 | Earliest arrival 2026-08-07 with Prairie Line"
+4600176,4600176,Quarrymoor Elementary School,2026-08-13,"7 pallets · 5,823 lb · $3,800",New destination: this customer has never shipped here,"New destination for customer C032: 740 FAIRGROUND CT, MARINETTE, WI 54143"
+4600025,4600025,Goldenwisp Middle School,2026-08-16,"9 pallets · 1,050 lb · $2,100",Weight and pallets disagree,Weight and pallets disagree: 1050 lb implies 3.5 pallets of FUR-310; 9 pallets implies 2700 lb
+4600008#2,4600008,Bramblequist Middle School,2026-08-18,"4 pallets · 1,200 lb · $1,200","Duplicate PO number, contents differ","Duplicate PO number, contents differ: pallets, weight_lb"
+4600115,4600115,Willowquist Middle School,2026-08-18,"9 pallets · 6,309 lb · $1,400",New destination: this customer has never shipped here,"New destination for customer C053: 6610 LINCOLNSHIRE LN, OSHKOSH, WI 54904"
+4600126,4600126,Maplethorne High School,2026-08-22,"13 pallets · 3,935 lb · $6,900","Too big for a shared truck, book a full truck by hand","Too big for a shared truck, book a full truck by hand: 13 pallets is over the 10-pallet limit"
+4600142,4600142,Dovecrest Hollow Elementary School,2026-08-22,"5 pallets · 4,664 lb · $7,700",ZIP doesn't match: the ZIP code doesn't fit the city and state,ZIP 57703 is not in the ZIP table
+4600186,4600186,Lanternfield Elementary School,2026-08-25,"5 pallets · 3,799 lb · $6,500",No carrier under the price cap: every carrier within it declined,"Cheapest eligible price $584.50; the cap is $642.95 (+10%) | Declined: Fox Valley LTL, Badger Freight, Lakeshore Carriers, Prairie Line, Northwoods Express"
