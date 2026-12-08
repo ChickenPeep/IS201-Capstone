@@ -119,12 +119,70 @@ class WindowSmokeTests(unittest.TestCase):
             self.window.demo_tick()
         status = self.window.status_label.cget("text")
         self.assertRegex(status, r"^[1-9]\d* orders? ")
-        for name in ("orders", "report", "queue"):
+        for name in ("orders", "changes", "report", "queue"):
             self.window.show(name)
             self._pump()
             self.assertEqual(self.window.current, name)
         self.assertGreater(len(self.window.orders.list.orders), 0)
         self.assertIsNotNone(self.window.report.canvas)
+
+    def test_the_change_log_shows_who_changed_what_without_opening_an_order(self):
+        from freight_desk.gui import changes_tab
+        po = self._queue_one()
+        for _ in range(3):
+            self.window.demo_tick()
+        self.desk.act(po, {"action": "hold"})
+        self.window.show("changes")
+        self._pump()
+        view = self.window.changes
+        rows = view.rows
+        self.assertEqual(rows[0]["order_id"], po, "newest first: the hold just made")
+        self.assertEqual(rows[0]["who"], self.desk.settings.coordinator_name)
+        self.assertFalse(rows[0]["auto"])
+        self.assertEqual(rows[0]["what"], "Put the order on hold")
+        fixes = self.desk.store.fixes()
+        self.assertEqual(sum(r["auto"] for r in rows), len(fixes), "every automatic fix is listed")
+        self.assertTrue(all(r["who"] == changes_tab.AUTO_WHO for r in rows if r["auto"]))
+        self.assertEqual(len(view.row_frames), len(rows))
+        pills = [w.text for frame in view.row_frames for w in frame.winfo_children()[1].winfo_children()]
+        self.assertEqual(pills[0], self.desk.settings.coordinator_name, "each row shows who made the change")
+        view._pick_filter(2)  # By people
+        self.assertTrue(view.rows and not any(r["auto"] for r in view.rows))
+        view._pick_filter(1)  # Automatic
+        self.assertTrue(all(r["auto"] for r in view.rows))
+        view._pick_filter(0)
+        view.open(po)
+        self._pump()
+        self.assertEqual((self.window.current, self.window.orders.selected), ("orders", po))
+
+    def test_a_booked_order_a_person_edited_reads_fixed(self):
+        po = self._queue_one()
+        self.assertEqual(fmt.status_pill("BOOKED"), ("Booked", "booked"))
+        after = self.desk.edit(po, "due_date", "2026-08-20")
+        self.assertEqual(after.status, "BOOKED")
+        self.assertIn(po, self.desk.edited_ids())
+        self.window.show("orders", select=po)
+        self._pump()
+        self.assertIn(po, self.window.orders.list.edited)
+        self.assertEqual(fmt.status_pill(after.status, True), ("Fixed", "fixed"))
+        pills = [w for w in self.window.orders.detail.inner.winfo_children()[0].winfo_children()[0].winfo_children()
+                 if isinstance(w, widgets.Pill)]
+        self.assertEqual([p.text for p in pills], ["Fixed"])
+        self.desk.act(po, {"action": "hold"})
+        self.assertEqual(fmt.status_pill("HELD", True), ("On hold", "held"), "only a booked order reads Fixed")
+
+    def test_the_change_log_marks_an_undone_fix(self):
+        self.desk.engine.ingest([make_order(po_number="9900500", ship_date=date(2026, 7, 30), due_date=None)])
+        self.desk.engine.tick()
+        fix = self.desk.store.fixes("9900500")[0]  # the blank due date was filled
+        self.desk.undo(fix["order_id"], fix["id"])
+        self.window.show("changes")
+        self._pump()
+        autos = [r for r in self.window.changes.rows if r["auto"] and r["order_id"] == fix["order_id"]]
+        self.assertEqual(sum(r["undone"] for r in autos), 1, "the undone fix is marked, and only that one")
+        self.assertTrue(all(r["note"] for r in autos), "an automatic fix says why it was made")
+        person = self.window.changes.rows[0]
+        self.assertTrue(person["what"].startswith("Undid the automatic fix"))
 
     def test_a_narrow_status_line_breaks_only_between_its_parts(self):
         self.window._status_text = "198 orders · 188 handled on their own · 10 need you"
@@ -304,7 +362,7 @@ class WindowSmokeTests(unittest.TestCase):
         self._queue_one("9900077"), self._queue_one("9900078")
         for _ in range(4):
             self.window.demo_tick()
-        for view in ("queue", "orders", "report"):
+        for view in ("queue", "orders", "changes", "report"):
             self.window.show(view)
             self._pump()
             message = ("Fix undone. PO 9900077 is in Needs you with both values, and its booking was given back"

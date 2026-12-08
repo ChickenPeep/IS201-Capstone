@@ -10,7 +10,7 @@ from freight_desk.gui import format as fmt
 from freight_desk.gui import chrome, dialogs, parts, theme, widgets, wording
 from freight_desk.gui.order_list import OrderList
 from freight_desk.gui.parts import SPACE, label
-from freight_desk.models import CANCELLED, DROPPED, HELD, NEEDS_YOU
+from freight_desk.models import BOOKED, CANCELLED, DROPPED, HELD, NEEDS_YOU
 
 UNDO_CLOSED = (DROPPED, CANCELLED)  # a dropped or cancelled order is closed: its fixes can't be undone
 
@@ -137,7 +137,7 @@ class OrdersView(tk.Frame):
         if len(set(notes.values())) <= 1 and len(notes) == len(shown):
             notes = {}  # every row has the same carrier: the search box already says which
         self._place_chips()  # the counts may have widened the chips
-        self.list.set_orders(shown, desk.clock.today, self.selected, notes)  # one repaint; a hidden order is unselected
+        self.list.set_orders(shown, desk.clock.today, self.selected, notes, desk.edited_ids())  # one repaint; a hidden order is unselected
         self.selected = self.list.selected  # so the detail never shows an order the list no longer does
         self._render_detail()
 
@@ -203,7 +203,10 @@ class OrdersView(tk.Frame):
         desk, today = self.window.desk, self.window.desk.clock.today
         head = parts.frame(parent)
         head.pack(fill="x")
-        widgets.Pill(head, *fmt.status_pill(order.status)).pack(side="left")
+        edited = order.order_id in desk.edited_ids()
+        widgets.Pill(head, *fmt.status_pill(order.status, edited)).pack(side="left")
+        if edited and order.status == BOOKED:
+            label(head, "Booked after a person changed it by hand", tone="muted").pack(side="left", padx=(SPACE, 0))
         label(parent, order.school_name or "School name missing", kind="title", wrap=True).pack(fill="x", pady=(12, 0))
         label(parent, f"{fmt.po_label(order.order_id)}{fmt.DOT}{fmt.size_text(order)}", tone="muted",
               wrap=True).pack(fill="x", pady=(4, 0))

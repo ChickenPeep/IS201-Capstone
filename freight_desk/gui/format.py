@@ -216,9 +216,9 @@ def status_line(total: int, handled: int, need_you: int) -> str:
                      f"{need_you:,} {'needs' if need_you == 1 else 'need'} you"])
 
 
-def status_pill(status: str) -> tuple[str, str]:
-    """Return the words and pill kind for an order status, never the raw status name."""
-    return STATUS_PILLS.get(status, ("In progress", "fixed"))
+def status_pill(status: str, edited: bool = False) -> tuple[str, str]:
+    """Return the words and pill kind for an order status; a booked order a person edited reads "Fixed"."""
+    return ("Fixed", "fixed") if edited and status == BOOKED else STATUS_PILLS.get(status, ("In progress", "fixed"))
 
 
 def reason_short(code: str | None) -> str:

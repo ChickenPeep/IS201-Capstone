@@ -48,6 +48,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.on_select = on_select
         self.orders: list = []
         self.notes: dict[str, str] = {}
+        self.edited: set[str] = set()
         self.today = None
         self.selected: str | None = None
         self._hover: int | None = None
@@ -56,12 +57,15 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.bind("<Leave>", lambda _e: self._set_hover(None))
         self.bind("<Button-1>", self._on_click)
 
-    def set_orders(self, orders: list, today, selected: str | None = None, notes: dict | None = None) -> None:
+    def set_orders(self, orders: list, today, selected: str | None = None, notes: dict | None = None,
+                   edited: set | None = None) -> None:
         """Show these orders with selected highlighted (cleared when it isn't among them), in one repaint.
 
-        notes adds a word to some rows' second line, e.g. the carrier when a search matched its name.
+        notes adds a word to some rows' second line, e.g. the carrier when a search matched its name;
+        edited holds the orders a person changed by hand, whose Booked pill reads Fixed.
         """
         self.orders, self.today, self.notes = list(orders), today, dict(notes or {})
+        self.edited = set(edited or ())
         self.selected = selected if self.index_of(selected) is not None else None
         self.redraw()
 
@@ -157,7 +161,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
                                 fill=ground, outline="", tags=tag)
         elif index:
             self.create_line(self.PAD, top, width - self.PAD, top, fill=c["border"], tags=tag)
-        text, kind = fmt.status_pill(order.status)
+        text, kind = fmt.status_pill(order.status, order.order_id in self.edited)
         pill = draw_pill(self, width - self.PAD, top + 22, text, kind, ground, tag)
         po = elide(self, bold, fmt.po_label(order.order_id), width - 2 * self.PAD - pill - 8)
         self.create_text(self.PAD, top + 22, text=po, anchor="w", font=bold, fill=c["text"], tags=tag)
