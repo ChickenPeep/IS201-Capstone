@@ -6,6 +6,7 @@ import tkinter as tk
 
 from freight_desk.gui import drawing, theme
 from freight_desk.gui.drawing import CARD_RADIUS, background_of, bold, colors, draw_round, pill_colors, stroke_box
+from freight_desk.gui.scale import px
 
 
 class Toast:
@@ -19,13 +20,13 @@ class Toast:
     FADE_MS = 200     # length of the slide/fade in, and of the slide/fade out
     HOLD_MS = 2400    # how long the banner stays fully shown
     FRAME_MS = 16     # one animation frame (about 60 per second)
-    RISE = 12         # how far the banner slides up as it arrives
-    MARGIN = 24       # gap to the window's right and bottom edges
-    PAD = 16          # padding inside the banner, left and right
-    PAD_Y = 12        # least padding above and below the message; the height then rounds up to the 8px grid
-    DOT = 24          # the glyph's soft circle
-    GLYPH_GAP = 12    # circle to message
-    MAX_TEXT = 360    # longer messages wrap onto more lines
+    RISE = px(12)         # how far the banner slides up as it arrives
+    MARGIN = px(24)       # gap to the window's right and bottom edges
+    PAD = px(16)          # padding inside the banner, left and right
+    PAD_Y = px(12)        # least padding above and below the message; the height then rounds up to the 8px grid
+    DOT = px(24)          # the glyph's soft circle
+    GLYPH_GAP = px(12)    # circle to message
+    MAX_TEXT = px(360)    # longer messages wrap onto more lines
     GLYPHS = {"ok": "✓", "info": "i", "danger": "!"}
     _PILL_KIND = {"ok": "booked", "info": "fixed", "danger": "needs_you"}
 
@@ -157,7 +158,8 @@ class Toast:
         _left, _top, right, text_height = self.window.bbox(probe)
         self.window.delete(probe)
         width = self.PAD + self.DOT + self.GLYPH_GAP + right + self.PAD
-        height = max(48, math.ceil((text_height + 2 * self.PAD_Y) / 8) * 8)
+        grid = px(8)
+        height = max(px(48), math.ceil((text_height + 2 * self.PAD_Y) / grid) * grid)
         return int(width), int(height)
 
     def _draw(self, text: str, kind: str) -> None:

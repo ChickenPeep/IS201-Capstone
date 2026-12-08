@@ -5,19 +5,20 @@ import tkinter as tk
 
 from freight_desk.gui import theme, widgets
 from freight_desk.gui.parts import SPACE, colors, frame, label, readable
+from freight_desk.gui.scale import px
 
 
 class NavItem(tk.Canvas):
     """A sidebar entry: a label with an optional count badge, a hover state and a selected state."""
 
-    HEIGHT = 40
-    RADIUS = 8
+    HEIGHT = px(40)
+    RADIUS = px(8)
 
     def __init__(self, parent: tk.Misc, text: str, command, hint: str = "") -> None:
         """Build the entry; command runs on click. hint is the keyboard shortcut shown faintly on the right."""
         self.ground = widgets.background_of(parent)
         super().__init__(parent, background=self.ground, highlightthickness=0, borderwidth=0,
-                         height=self.HEIGHT, width=200, cursor=widgets.hand_cursor(parent))
+                         height=self.HEIGHT, width=px(200), cursor=widgets.hand_cursor(parent))
         self.text, self.command, self.hint = text, command, hint
         self.count: int | None = None
         self.selected = self._hover = False
@@ -56,16 +57,16 @@ class NavItem(tk.Canvas):
         background = fill or self.ground
         color = readable(c["accent"], background) if self.selected else c["text"]
         font = theme.font("body")
-        self.create_text(16, self.HEIGHT / 2, text=self.text, anchor="w", fill=color,
+        self.create_text(px(16), self.HEIGHT / 2, text=self.text, anchor="w", fill=color,
                          font=(font[0], font[1], "bold") if self.selected else font)
-        right = width - 12
+        right = width - px(12)
         if self.count:
             badge_font = (theme.font("caption")[0], theme.font("caption")[1], "bold")
             words = f"{self.count:,}"
             text_width = int(self.tk.call("font", "measure", badge_font, words))
-            badge_w = max(24, text_width + 16)
+            badge_w = max(px(24), text_width + px(16))
             soft, strong = widgets.pill_colors("needs_you", background)
-            self.create_polygon(widgets.rounded_rect_points(right - badge_w, 8, right, self.HEIGHT - 8, 12),
+            self.create_polygon(widgets.rounded_rect_points(right - badge_w, px(8), right, self.HEIGHT - px(8), px(12)),
                                 fill=soft, outline="")
             self.create_text(right - badge_w / 2, self.HEIGHT / 2, text=words, fill=strong, font=badge_font)
         elif self.hint:
@@ -76,9 +77,9 @@ class NavItem(tk.Canvas):
 class Chips(tk.Canvas):
     """A row of filter chips (one selected), e.g. All · Needs you · Booked; each may show a count."""
 
-    HEIGHT = 32
-    GAP = 8
-    PAD_X = 12
+    HEIGHT = px(32)
+    GAP = px(8)
+    PAD_X = px(12)
 
     def __init__(self, parent: tk.Misc, labels: list[str], command) -> None:
         """Build the chips; command(index) runs when one is picked."""
@@ -173,13 +174,13 @@ class Banner(tk.Frame):
                          highlightbackground=theme.tint(strong, 0.7, toward=soft))
         strip.pack(fill="x", pady=(0, 2 * SPACE))
         text = frame(strip, ground=soft)
-        text.pack(side="left", fill="both", expand=True, padx=2 * SPACE, pady=12)
+        text.pack(side="left", fill="both", expand=True, padx=2 * SPACE, pady=px(12))
         label(text, title, ground=soft, bold=True, tone="danger").pack(fill="x")
         shown = lines[:4] + ([f"…and {len(lines) - 4} more"] if len(lines) > 4 else [])
         for line in shown:
-            label(text, line, kind="caption", ground=soft, wrap=True).pack(fill="x", pady=(2, 0))
+            label(text, line, kind="caption", ground=soft, wrap=True).pack(fill="x", pady=(px(2), 0))
         close = widgets.Button(strip, "Dismiss", kind="secondary", command=self.hide, ground=soft)
-        close.pack(side="right", padx=(0, 12), pady=8, anchor="n")
+        close.pack(side="right", padx=(0, px(12)), pady=px(8), anchor="n")
 
     def hide(self) -> None:
         """Remove the banner's contents (it then takes no space)."""

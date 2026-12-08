@@ -9,13 +9,14 @@ import re
 import tkinter as tk
 from functools import lru_cache
 
-from freight_desk.gui import theme
+from freight_desk.gui import scale, theme
+from freight_desk.gui.scale import px
 
 REDUCED_MOTION = False  # True makes every slide, fade and open/close animation happen at once
 
 # Spacing rule: gaps between components and panel padding are multiples of 8; spacing inside one
 # component (label to key cap, glyph to text, a pill's side padding) may take a 4px half-step (4, 12).
-CARD_RADIUS = 10
+CARD_RADIUS = px(10)
 
 PILL_KINDS = ("booked", "needs_you", "held", "cancelled", "dropped", "fixed")
 # Which palette color each pill kind is built from.
@@ -49,23 +50,18 @@ def set_text(widget: tk.Misc, text: str) -> None:
 
 
 def enable_hidpi() -> None:
-    """Ask Windows to draw this program at full resolution so text isn't blurry; does nothing elsewhere."""
-    try:
-        import ctypes
-        ctypes.windll.shcore.SetProcessDpiAwareness(1)
-    except (AttributeError, OSError):
-        pass
+    """Ask Windows to draw this program at full resolution; scale.setup() then sizes everything to match."""
+    scale.enable_hidpi()
 
 
 WINDOWS_TEXT_SCALING = 1.0  # one Tk pixel per point: 13pt text is 13px, as on the Mac
 
 
 def pin_text_scaling(root: tk.Misc) -> None:
-    """On Windows, draw a font's points as pixels (13pt = 13px), exactly the layout polished on the Mac.
+    """On Windows, draw a font's points as pixels (13pt = 13px), the layout at scale 1.0 exactly as on the Mac.
 
-    The layout is measured in fixed pixels, so fonts must be in pixels too: Windows would otherwise draw
-    13pt text 17px tall at 100% and about 22px at 125%, and clip labels. DPI awareness stays on, so text
-    stays crisp; on a high-DPI laptop it is smaller. Mac and Linux are left as they are."""
+    The tests use this so they measure the designed sizes. The real window uses scale.setup() instead, which
+    sets the same Tk scaling multiplied by the screen's UI_SCALE, so text grows with the rest of the layout."""
     if root.tk.call("tk", "windowingsystem") == "win32":
         root.tk.call("tk", "scaling", WINDOWS_TEXT_SCALING)
 
