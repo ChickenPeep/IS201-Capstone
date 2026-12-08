@@ -10,9 +10,10 @@ from freight_desk.gui.drawing import (  # noqa: F401 - pill_colors, rounded_rect
     pill_colors, pin_text_scaling, rounded_rect_points, set_text, stroke_box, strong,
 )
 from freight_desk.gui.toast import Toast  # noqa: F401 - the Toast lives in its own module but belongs to the kit
+from freight_desk.gui.scale import px
 
-BUTTON_RADIUS = 8
-FOCUS_GAP = 4  # clear margin around every Button that holds its focus ring, so focusing never moves the layout
+BUTTON_RADIUS = px(8)
+FOCUS_GAP = px(4)  # clear margin around every Button that holds its focus ring, so focusing never moves the layout
 BUTTON_KINDS = ("primary", "secondary", "danger")
 
 
@@ -22,7 +23,7 @@ BUTTON_KINDS = ("primary", "secondary", "danger")
 class Card(tk.Frame):
     """A rounded SURFACE panel with a 1px border; put its contents in card.body."""
 
-    def __init__(self, parent: tk.Misc, padding: int = 16, ground: str | None = None, **kwargs):
+    def __init__(self, parent: tk.Misc, padding: int = px(16), ground: str | None = None, **kwargs):
         """Build the card; padding is the space from border to card.body (at least 4), ground the color behind it."""
         ground = ground or background_of(parent)
         super().__init__(parent, background=ground, **kwargs)
@@ -31,7 +32,7 @@ class Card(tk.Frame):
         self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
         self._canvas.backdrop = True  # only paints the card behind its contents (parts.clean_cut looks past it)
         self.body = tk.Frame(self, background=colors()["surface"])
-        inset = max(padding, 4)
+        inset = max(padding, px(4))
         self.body.pack(fill="both", expand=True, padx=inset, pady=inset)
         self._canvas.bind("<Configure>", self._redraw)
 
@@ -61,7 +62,7 @@ class Card(tk.Frame):
 class Pill(tk.Canvas):
     """A fully rounded status chip with a soft tinted background and strong readable text."""
 
-    PAD_X = 12  # equals the end radius of a 24px pill, so the text starts where the curve ends
+    PAD_X = px(12)  # equals the end radius of a 24px pill, so the text starts where the curve ends
 
     def __init__(self, parent: tk.Misc, text: str, kind: str, ground: str | None = None):
         """Build the pill for one of PILL_KINDS; ground is the color behind it (default: the parent's)."""
@@ -75,7 +76,7 @@ class Pill(tk.Canvas):
         """Change the pill's words and kind, resizing it to fit."""
         fill, color = pill_colors(kind, self._ground)
         self.text, self.kind = text, kind
-        height = max(24, linespace(self, self._font) + 8)
+        height = max(px(24), linespace(self, self._font) + px(8))
         width = measure(self, self._font, text) + 2 * self.PAD_X
         self.configure(width=width, height=height)
         self.delete("all")
@@ -92,11 +93,11 @@ class Button(tk.Canvas):
     The canvas is FOCUS_GAP pixels larger than the visible shape on every side; that margin holds the focus ring.
     """
 
-    HEIGHT = 40       # visible shape; with the focus margin the widget is 48 tall
-    PAD_X = 16        # space between the shape's left edge and the label (and the right edge without a cap)
-    HINT_GAP = 12     # space between the label and the shortcut key cap
-    CAP_EDGE = 12     # space between the key cap and the shape's right edge
-    CAP_HEIGHT = 20   # shortcut key cap
+    HEIGHT = px(40)       # visible shape; with the focus margin the widget is 48 tall
+    PAD_X = px(16)        # space between the shape's left edge and the label (and the right edge without a cap)
+    HINT_GAP = px(12)     # space between the label and the shortcut key cap
+    CAP_EDGE = px(12)     # space between the key cap and the shape's right edge
+    CAP_HEIGHT = px(20)   # shortcut key cap
     KEY_DEBOUNCE_MS = 750  # a key activation this soon after the last one is a held key repeating, not a new press
 
     def __init__(self, parent: tk.Misc, text: str, kind: str = "primary", command=None,
@@ -223,7 +224,7 @@ class Button(tk.Canvas):
         """Return the width of the shortcut key cap, or 0 without a shortcut."""
         if not self.shortcut:
             return 0
-        return max(self.CAP_HEIGHT, measure(self, self._hint_font, self.shortcut) + 8)
+        return max(self.CAP_HEIGHT, measure(self, self._hint_font, self.shortcut) + px(8))
 
     def _resize(self) -> None:
         """Ask for exactly the room the label (and key cap) need, plus padding and the focus margin."""
@@ -292,7 +293,7 @@ class Button(tk.Canvas):
             hint = self._hint_color(fill, label)
             cap_top = round(middle - self.CAP_HEIGHT / 2)
             box = stroke_box(cap_left, cap_top, cap_right, cap_top + self.CAP_HEIGHT, 1)
-            draw_round(self, box, 3.5, "", theme.tint(hint, 0.6, toward=fill))
+            draw_round(self, box, px(3.5), "", theme.tint(hint, 0.6, toward=fill))
             self.create_text((cap_left + cap_right) / 2, middle, text=self.shortcut, fill=hint, font=self._hint_font)
             text_right = cap_left - self.HINT_GAP
         text_left = g + self.PAD_X
@@ -305,7 +306,7 @@ class Button(tk.Canvas):
 class KpiTile(Card):
     """A Card showing one big number with a muted label under it."""
 
-    def __init__(self, parent: tk.Misc, value: str, label: str, padding: int = 16, ground: str | None = None):
+    def __init__(self, parent: tk.Misc, value: str, label: str, padding: int = px(16), ground: str | None = None):
         """Build the tile with its starting value and label."""
         super().__init__(parent, padding=padding, ground=ground)
         c = colors()
@@ -316,7 +317,7 @@ class KpiTile(Card):
                                       foreground=c["muted_text"], **common)
         set_text(self.caption_label, label)
         self.value_label.pack(fill="x")
-        self.caption_label.pack(fill="x", pady=(4, 0))
+        self.caption_label.pack(fill="x", pady=(px(4), 0))
         self.value_label.bind("<Configure>", lambda _e: self._fit_value())
 
     def set(self, value: str, label: str | None = None) -> None:

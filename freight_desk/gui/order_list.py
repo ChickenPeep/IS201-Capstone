@@ -8,6 +8,7 @@ import tkinter as tk
 
 from freight_desk.gui import format as fmt
 from freight_desk.gui import parts, theme, widgets
+from freight_desk.gui.scale import px
 
 
 def draw_pill(canvas: tk.Canvas, right: float, middle: float, text: str, kind: str, ground: str,
@@ -15,7 +16,7 @@ def draw_pill(canvas: tk.Canvas, right: float, middle: float, text: str, kind: s
     """Draw a status pill ending at x=right, centered on middle (tagged tag); return its width."""
     font = widgets.bold("caption")
     width = int(canvas.tk.call("font", "measure", font, text)) + 2 * widgets.Pill.PAD_X
-    height = 24
+    height = px(24)
     fill, color = widgets.pill_colors(kind, ground)
     canvas.create_polygon(widgets.rounded_rect_points(right - width, middle - height / 2, right, middle + height / 2,
                                                       height / 2), fill=fill, outline="", tags=tag)
@@ -36,9 +37,9 @@ def elide(canvas: tk.Canvas, font: tuple, text: str, width: int) -> str:
 class OrderList(tk.Canvas, parts.ScrollTarget):
     """A scrolling list of order rows with hover, a selected row, click to select and ↑/↓ to move."""
 
-    ROW = 64
-    PAD = 16
-    MIN_SCHOOL = 96  # the least of the school name a row keeps before it drops a search note
+    ROW = px(64)
+    PAD = px(16)
+    MIN_SCHOOL = px(96)  # the least of the school name a row keeps before it drops a search note
 
     def __init__(self, parent: tk.Misc, on_select) -> None:
         """Build the empty list; on_select(order_id) runs when the selection changes."""
@@ -136,7 +137,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         for index in range(len(self.orders)):
             self._paint_row(index)
         if not self.orders:
-            self.create_text(width / 2, 48, text="No orders match", font=theme.font("body"),
+            self.create_text(width / 2, px(48), text="No orders match", font=theme.font("body"),
                              fill=parts.readable(c["muted_text"], c["surface"]))
 
     def _paint_row(self, index: int) -> None:
@@ -153,14 +154,14 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         ground = c["surface"]
         if chosen or index == self._hover:
             ground = theme.tint(c["accent"], 0.88, toward=c["surface"]) if chosen else c["hover"]
-            self.create_polygon(widgets.rounded_rect_points(4, top + 2, width - 4, top + self.ROW - 2, 8),
+            self.create_polygon(widgets.rounded_rect_points(px(4), top + px(2), width - px(4), top + self.ROW - px(2), px(8)),
                                 fill=ground, outline="", tags=tag)
         elif index:
             self.create_line(self.PAD, top, width - self.PAD, top, fill=c["border"], tags=tag)
         text, kind = fmt.status_pill(order.status)
-        pill = draw_pill(self, width - self.PAD, top + 22, text, kind, ground, tag)
-        po = elide(self, bold, fmt.po_label(order.order_id), width - 2 * self.PAD - pill - 8)
-        self.create_text(self.PAD, top + 22, text=po, anchor="w", font=bold, fill=c["text"], tags=tag)
+        pill = draw_pill(self, width - self.PAD, top + px(22), text, kind, ground, tag)
+        po = elide(self, bold, fmt.po_label(order.order_id), width - 2 * self.PAD - pill - px(8))
+        self.create_text(self.PAD, top + px(22), text=po, anchor="w", font=bold, fill=c["text"], tags=tag)
         due = fmt.due_short(order.due_date, self.today) if self.today else ""
         # The due date is never cut (the list is sorted by it): the school name gives way, then the note.
         tail = f"{fmt.DOT}{due}" + (f"{fmt.DOT}{self.notes[order.order_id]}" if order.order_id in self.notes else "")
@@ -170,5 +171,5 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
             tail = f"{fmt.DOT}{due}"
         school = elide(self, caption, order.school_name or "School name missing", room - measure(tail))
         line = school + tail
-        self.create_text(self.PAD, top + 44, text=line, anchor="w", font=caption,
+        self.create_text(self.PAD, top + px(44), text=line, anchor="w", font=caption,
                          fill=parts.readable(c["muted_text"], ground), tags=tag)
