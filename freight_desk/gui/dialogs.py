@@ -12,6 +12,7 @@ from tkinter import ttk
 from freight_desk.gui import format as fmt
 from freight_desk.gui import parts, theme, widgets, wording
 from freight_desk.gui.parts import SPACE
+from freight_desk.gui.scale import px
 
 log = logging.getLogger(__name__)
 
@@ -19,8 +20,8 @@ log = logging.getLogger(__name__)
 class Dialog(tk.Toplevel):
     """A themed modal panel over the main window: a title, a body, and a row of buttons at the bottom right."""
 
-    WIDTH = 480
-    PAD = 24
+    WIDTH = px(480)
+    PAD = px(24)
     TEXT_WIDTH = WIDTH - 2 * PAD  # dialog text wraps here, so the panel keeps its width as messages change
 
     def __init__(self, root: tk.Misc, title: str, on_close=None) -> None:
@@ -39,9 +40,9 @@ class Dialog(tk.Toplevel):
         self.body.pack(fill="both", expand=True, padx=self.PAD, pady=self.PAD)
         self.text(self.body, title, kind="section").pack(fill="x")
         self.content = parts.frame(self.body)
-        self.content.pack(fill="both", expand=True, pady=(12, 0))
+        self.content.pack(fill="both", expand=True, pady=(px(12), 0))
         self.buttons = parts.frame(self.body)
-        self.buttons.pack(fill="x", pady=(24, 0))
+        self.buttons.pack(fill="x", pady=(px(24), 0))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<Escape>", lambda _e: self.close())
 
@@ -64,7 +65,7 @@ class Dialog(tk.Toplevel):
         width = max(self.WIDTH, self.winfo_reqwidth())
         height = self.winfo_reqheight()
         x = root.winfo_rootx() + (root.winfo_width() - width) // 2
-        y = root.winfo_rooty() + max(40, (root.winfo_height() - height) // 3)
+        y = root.winfo_rooty() + max(px(40), (root.winfo_height() - height) // 3)
         self.minsize(self.WIDTH, 1)
         self.geometry(f"+{x}+{y}")  # position only: the panel grows when a message appears instead of squeezing
         self.deiconify()
@@ -126,17 +127,17 @@ class EditField(Dialog):
         self.field_var = tk.StringVar(value=start_name)
         self.picker = ttk.Combobox(self.content, textvariable=self.field_var, values=self.names, state="readonly",
                                    font=theme.font("body"), height=len(self.names))
-        self.picker.pack(fill="x", pady=(4, 16))
+        self.picker.pack(fill="x", pady=(px(4), px(16)))
         self.picker.bind("<<ComboboxSelected>>", lambda _e: self._load_value())
 
         parts.label(self.content, "New value", kind="caption", tone="muted").pack(fill="x")
         self.value_var = tk.StringVar()
         self.entry = ttk.Entry(self.content, textvariable=self.value_var, font=theme.font("body"))
-        self.entry.pack(fill="x", pady=(4, 0))
+        self.entry.pack(fill="x", pady=(px(4), 0))
         self.was = parts.label(self.content, "", kind="caption", tone="muted")
-        self.was.pack(fill="x", pady=(4, 0))
+        self.was.pack(fill="x", pady=(px(4), 0))
         self.message = self.text(self.content, "", tone="danger")
-        self.message.pack(fill="x", pady=(8, 0))
+        self.message.pack(fill="x", pady=(px(8), 0))
         self.value_var.trace_add("write", lambda *_: self.message.configure(text=""))
 
         self.save_button = self.button("Save", "primary", self.save)
@@ -189,11 +190,11 @@ class NewDay(Dialog):
         self.days = {fmt.day_name_text(name): name for name in names}
         self.text(self.content, "Today's orders, timeline and decisions are archived first, so nothing is lost.",
                   tone="muted").pack(fill="x")
-        parts.label(self.content, "Sample day", kind="caption", tone="muted").pack(fill="x", pady=(16, 0))
+        parts.label(self.content, "Sample day", kind="caption", tone="muted").pack(fill="x", pady=(px(16), 0))
         self.day_var = tk.StringVar(value=fmt.day_name_text(current))
         self.picker = ttk.Combobox(self.content, textvariable=self.day_var, values=list(self.days),
                                    state="readonly", font=theme.font("body"))
-        self.picker.pack(fill="x", pady=(4, 0))
+        self.picker.pack(fill="x", pady=(px(4), 0))
         self.button("Start new day", "primary", self._start)
         cancel = self.button("Cancel", "secondary", self.close)
         self.present(cancel)

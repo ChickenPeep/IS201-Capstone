@@ -14,11 +14,12 @@ from freight_desk.gui.orders_tab import OrdersView
 from freight_desk.gui.parts import SPACE, label
 from freight_desk.gui.queue_tab import QueueView
 from freight_desk.gui.report_tab import ReportView
+from freight_desk.gui.scale import px
 
 FEED_MS = 1500          # one demo-feed step every 1.5 real seconds
-SIDEBAR_WIDTH = 232
-MAX_CONTENT = 1240      # the content column never grows wider than this, so lines stay readable
-GUTTER = 24
+SIDEBAR_WIDTH = px(232)
+MAX_CONTENT = px(1240)      # the content column never grows wider than this, so lines stay readable
+GUTTER = px(24)
 VIEWS = (("queue", "Needs you"), ("orders", "All orders"), ("changes", "Change log"), ("report", "Report"))
 
 log = logging.getLogger(__name__)
@@ -39,8 +40,11 @@ class MainWindow:
         c = parts.colors()
 
         root.title("Freight Desk")
-        root.minsize(1100, 700)
-        root.geometry("1280x800")
+        # Sizes follow the screen (see scale.py), but never ask for more than the screen has.
+        screen_w, screen_h = root.winfo_screenwidth(), root.winfo_screenheight()
+        width, height = min(px(1280), int(screen_w * 0.92)), min(px(800), int(screen_h * 0.88))
+        root.minsize(min(px(1100), width), min(px(700), height))
+        root.geometry(f"{width}x{height}+{(screen_w - width) // 2}+{max(0, (screen_h - height) // 3)}")
         root.configure(background=c["bg"])
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.toast = widgets.Toast(root, anchor=self._toast_spot)
@@ -55,7 +59,7 @@ class MainWindow:
         self.banner = chrome.Banner(self.column)
         self.banner.pack(fill="x")
         self.stack = parts.frame(self.column)
-        self.stack.pack(fill="both", expand=True, pady=(0, 24))
+        self.stack.pack(fill="both", expand=True, pady=(0, px(24)))
         self.views = {"queue": QueueView(self.stack, self), "orders": OrdersView(self.stack, self),
                       "changes": ChangesView(self.stack, self), "report": ReportView(self.stack, self)}
         for view in self.views.values():
@@ -82,33 +86,33 @@ class MainWindow:
         side.pack_propagate(False)
         tk.Frame(self.root, background=c["border"], width=1).pack(side="left", fill="y")
         brand = parts.frame(side)
-        brand.pack(fill="x", padx=16, pady=(24, 24))
-        mark = tk.Canvas(brand, width=32, height=32, background=c["surface"], highlightthickness=0, borderwidth=0)
-        mark.create_polygon(widgets.rounded_rect_points(0, 0, 32, 32, 8), fill=c["accent"], outline="")
-        mark.create_text(16, 16, text="FD", fill=c["selection_text"], font=widgets.bold("caption"))
+        brand.pack(fill="x", padx=px(16), pady=(px(24), px(24)))
+        mark = tk.Canvas(brand, width=px(32), height=px(32), background=c["surface"], highlightthickness=0, borderwidth=0)
+        mark.create_polygon(widgets.rounded_rect_points(0, 0, px(32), px(32), px(8)), fill=c["accent"], outline="")
+        mark.create_text(px(16), px(16), text="FD", fill=c["selection_text"], font=widgets.bold("caption"))
         mark.pack(side="left")
         words = parts.frame(brand)
-        words.pack(side="left", padx=(12, 0))
+        words.pack(side="left", padx=(px(12), 0))
         label(words, "Freight Desk", kind="section").pack(anchor="w")
         label(words, "LTL auto-booking", kind="caption", tone="muted").pack(anchor="w")
         self.nav = {}
         for index, (name, words_) in enumerate(VIEWS, start=1):
             item = chrome.NavItem(side, words_, command=lambda n=name: self.show(n),
                                  hint=self.shortcut_text(str(index)))
-            item.pack(fill="x", padx=SPACE, pady=(0, 4))
+            item.pack(fill="x", padx=SPACE, pady=(0, px(4)))
             self.nav[name] = item
         foot = parts.frame(side)
-        foot.pack(side="bottom", fill="x", padx=16, pady=24)
+        foot.pack(side="bottom", fill="x", padx=px(16), pady=px(24))
         label(foot, "Active day", kind="caption", tone="muted").pack(anchor="w")
         self.day_label = label(foot, "", bold=True)
-        self.day_label.pack(anchor="w", pady=(2, 0))
+        self.day_label.pack(anchor="w", pady=(px(2), 0))
         self.who_label = label(foot, "", kind="caption", tone="muted")
-        self.who_label.pack(anchor="w", pady=(2, 0))
+        self.who_label.pack(anchor="w", pady=(px(2), 0))
 
     def _build_top_bar(self) -> None:
         """Build the top bar: simulated day and time, the status line, and the four day-level buttons."""
         bar = parts.frame(self.column)
-        bar.pack(fill="x", pady=(24, 24))
+        bar.pack(fill="x", pady=(px(24), px(24)))
         buttons = parts.frame(bar)
         buttons.pack(side="right", anchor="n")  # packed first, so a wide font squeezes the status line, never a button
         left = parts.frame(bar)
@@ -116,7 +120,7 @@ class MainWindow:
         self.clock_label = label(left, "", kind="section")
         self.clock_label.pack(fill="x")
         self.status_label = label(left, "", tone="muted")
-        self.status_label.pack(fill="x", pady=(2, 0))
+        self.status_label.pack(fill="x", pady=(px(2), 0))
         self._status_text = ""
         left.bind("<Configure>", lambda e: self._fit_status(e.width))
         self.save_button = widgets.Button(buttons, "Save report", kind="secondary", command=self.save_report)
@@ -153,7 +157,7 @@ class MainWindow:
 
     def _fit_column(self, event) -> None:
         """Center the content column, never wider than MAX_CONTENT, with a gutter on each side."""
-        width = min(MAX_CONTENT, max(400, event.width - 2 * GUTTER))
+        width = min(MAX_CONTENT, max(px(400), event.width - 2 * GUTTER))
         self.column.place(x=(event.width - width) // 2, y=0, width=width, relheight=1)
 
     # ---------------------------------------------------------------- screens

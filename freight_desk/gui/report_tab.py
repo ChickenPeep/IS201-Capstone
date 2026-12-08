@@ -12,8 +12,9 @@ from freight_desk.gui import format as fmt
 from freight_desk.gui import parts, theme, widgets
 from freight_desk.gui.parts import label
 from freight_desk.report import build_chart_figure, summarize, touchless_share
+from freight_desk.gui.scale import px
 
-CHART_DPI = 100           # the embedded chart's resolution; the saved PNG keeps report.py's own
+CHART_DPI = px(100)          # the embedded chart's resolution; the saved PNG keeps report.py's own
 CHART_EVERY_S = 3.0       # while orders stream in, redraw the chart at most this often
 
 
@@ -70,12 +71,12 @@ class ReportView(tk.Frame):
         self.canvas: FigureCanvasTkAgg | None = None
 
         head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
-        head.pack(fill="x", pady=(0, 16))
+        head.pack(fill="x", pady=(0, px(16)))
         label(head, "Today's report", kind="title").pack(side="left")
         self.saved_label = label(head, "", tone="muted")
-        self.saved_label.pack(side="left", padx=(12, 0), pady=(6, 0))
+        self.saved_label.pack(side="left", padx=(px(12), 0), pady=(px(6), 0))
         self.summary_label = label(self, "", tone="muted", wrap=True)
-        self.summary_label.pack(fill="x", pady=(0, 16))
+        self.summary_label.pack(fill="x", pady=(0, px(16)))
 
         self.page = parts.ScrollFrame(self, edges=True)
         self.page.pack(fill="x")
@@ -89,10 +90,10 @@ class ReportView(tk.Frame):
             tile = widgets.KpiTile(row, "—", "")
             caption = tile.caption_label
             caption.bind("<Configure>", lambda e, w=caption: w.configure(wraplength=max(40, e.width)))
-            tile.grid(row=0, column=index, sticky="nsew", padx=(0 if index == 0 else 12, 0))
+            tile.grid(row=0, column=index, sticky="nsew", padx=(0 if index == 0 else px(12), 0))
             self.tiles.append(tile)
-        self.chart_card = widgets.Card(self.page.inner, padding=16)
-        self.chart_card.pack(fill="x", pady=(16, 0))
+        self.chart_card = widgets.Card(self.page.inner, padding=px(16))
+        self.chart_card.pack(fill="x", pady=(px(16), 0))
 
     def refresh(self) -> None:
         """Update the tiles now and the chart when its numbers changed (at most every few seconds while busy)."""
@@ -133,7 +134,7 @@ class ReportView(tk.Frame):
         figure = build_chart_figure(desk.store, desk.settings, ink=chart_ink())
         figure.set_dpi(CHART_DPI)
         width = self.chart_card.body.winfo_width()
-        if width > 200:  # draw at the card's width, so text is laid out for the size it is shown at
+        if width > px(200):  # draw at the card's width, so text is laid out for the size it is shown at
             figure.set_size_inches(width / CHART_DPI, figure.get_figheight())
             with warnings.catch_warnings():  # a tight layout that can't improve warns and keeps the report's own
                 warnings.filterwarnings("ignore", message="Tight layout not applied", category=UserWarning)

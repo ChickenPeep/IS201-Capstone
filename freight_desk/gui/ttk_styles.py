@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from freight_desk.gui.theme import tint
+from freight_desk.gui.scale import px
 
 
 def _without_focus(layout: list) -> list:
@@ -34,7 +35,7 @@ def build(root: tk.Tk, c: dict, p: dict, fonts: dict) -> ttk.Style:
     """Style root and every ttk widget on top of clam from palette c, preset p and the type scale fonts."""
     bg, surface, text, border, accent = c["bg"], c["surface"], c["text"], c["border"], c["accent"]
     muted, hover, on_sel = c["muted_text"], c["hover"], c["selection_text"]
-    pad, size = p["PAD"], p["FONT_SIZE"]
+    pad, size = px(p["PAD"]), p["FONT_SIZE"]
     family = fonts["body"][0]
     body, bold = fonts["body"], (family, size, "bold")
 
@@ -130,7 +131,7 @@ def build(root: tk.Tk, c: dict, p: dict, fonts: dict) -> ttk.Style:
 
     # Table: rows on SURFACE, generous height, solid ACCENT selection, quiet bold headings.
     style.configure("Treeview", background=surface, fieldbackground=surface, foreground=text,
-                    rowheight=p["ROW_HEIGHT"], bordercolor=border, lightcolor=surface,
+                    rowheight=px(p["ROW_HEIGHT"]), bordercolor=border, lightcolor=surface,
                     darkcolor=surface, borderwidth=1, font=body, relief="flat")
     style.map("Treeview", background=[("selected", accent)], foreground=[("selected", on_sel)])
     style.layout("Treeview.Item", _without_focus(style.layout("Treeview.Item")))
@@ -158,7 +159,7 @@ def build(root: tk.Tk, c: dict, p: dict, fonts: dict) -> ttk.Style:
         style.layout(f"{orient}.TScrollbar", [(f"{orient}.Scrollbar.trough", {"sticky": sticky, "children": [
             (f"{orient}.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
         style.configure(f"{orient}.TScrollbar", background=thumb_rest, troughcolor=surface, bordercolor=surface,
-                        lightcolor=thumb_rest, darkcolor=thumb_rest, gripcount=0, arrowsize=10, relief="flat")
+                        lightcolor=thumb_rest, darkcolor=thumb_rest, gripcount=0, arrowsize=px(10), relief="flat")
         thumb = [("pressed", thumb_hover), ("active", thumb_hover)]
         style.map(f"{orient}.TScrollbar", background=thumb, lightcolor=thumb, darkcolor=thumb)
 

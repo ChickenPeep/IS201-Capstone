@@ -70,6 +70,11 @@ Then press **▶ Demo feed** (top right). It plays the busy sample day through a
 7:00 AM to 5:00 PM: orders arrive, most are fixed and booked on their own, and the few that need a
 person appear under **Needs you**. Press it again to pause.
 
+The window sizes itself to the screen: it follows Windows display scaling (125%, 150%, ...) and grows on
+big monitors, so it looks the same size as other apps on any computer. To pick a size by hand, start it
+with `FREIGHT_DESK_SCALE` set, for example `set FREIGHT_DESK_SCALE=1.25` (Windows) or
+`FREIGHT_DESK_SCALE=1.25 python app.py` (Mac), then `python app.py`.
+
 The window remembers where it was when you close it. To replay a day from the start, press
 **Start new day** and pick one; the old day is archived in `output/archive/`.
 

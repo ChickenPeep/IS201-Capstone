@@ -6,6 +6,7 @@ import tkinter as tk
 from freight_desk.gui import chrome, parts, theme, widgets, wording
 from freight_desk.gui import format as fmt
 from freight_desk.gui.parts import SPACE, label
+from freight_desk.gui.scale import px
 
 AUTO_WHO = "Automatic"   # the who pill on changes the tool made on its own (a person's shows their name)
 FILTERS = ("All", "Automatic", "By people")
@@ -48,17 +49,17 @@ class ChangesView(tk.Frame):
         self.row_frames: list[tk.Frame] = []
 
         head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
-        head.pack(fill="x", pady=(0, 16))
+        head.pack(fill="x", pady=(0, px(16)))
         label(head, "Change log", kind="title").pack(side="left")
         self.count_label = label(head, "", tone="muted")
-        self.count_label.pack(side="left", padx=(12, 0), pady=(6, 0))
+        self.count_label.pack(side="left", padx=(px(12), 0), pady=(px(6), 0))
 
         tools = parts.frame(self)
-        tools.pack(fill="x", pady=(0, 16))
+        tools.pack(fill="x", pady=(0, px(16)))
         self.chips = chrome.Chips(tools, list(FILTERS), self._pick_filter)
         self.chips.pack(side="left")
 
-        card = widgets.Card(self, padding=8)
+        card = widgets.Card(self, padding=px(8))
         card.pack(fill="both", expand=True)
         self.page = parts.ScrollFrame(card.body, edges=True)
         self.page.pack(fill="both", expand=True)
@@ -90,20 +91,20 @@ class ChangesView(tk.Frame):
             child.destroy()
         self.row_frames = []
         if not self.rows:
-            label(self.page.inner, EMPTY, tone="muted", wrap=True).pack(fill="x", padx=16, pady=16)
+            label(self.page.inner, EMPTY, tone="muted", wrap=True).pack(fill="x", padx=px(16), pady=px(16))
             return
         orders = {o.order_id: o for o in self.window.desk.store.orders()}
         time_width = widgets.measure(self, theme.font("caption"), "12:00 PM") + SPACE
         who_width = max(widgets.measure(self, widgets.bold("caption"), r["who"]) for r in self.rows)
         who_width += 2 * widgets.Pill.PAD_X + SPACE
-        pill_height = max(24, widgets.linespace(self, widgets.bold("caption")) + 8)  # as tall as a Pill draws itself
+        pill_height = max(px(24), widgets.linespace(self, widgets.bold("caption")) + px(8))  # as tall as a Pill draws itself
         cursor = widgets.hand_cursor(self)
         for index, row in enumerate(self.rows):
             if index:
-                parts.rule(self.page.inner).pack(fill="x", padx=16)
+                parts.rule(self.page.inner).pack(fill="x", padx=px(16))
             line = parts.frame(self.page.inner)
-            line.pack(fill="x", padx=16, pady=12)
-            slot = parts.frame(line, width=time_width, height=24)
+            line.pack(fill="x", padx=px(16), pady=px(12))
+            slot = parts.frame(line, width=time_width, height=px(24))
             slot.pack_propagate(False)
             slot.pack(side="left", anchor="n")
             label(slot, fmt.clock_text(row["at"]), kind="caption", tone="muted").pack(side="left")
@@ -112,16 +113,16 @@ class ChangesView(tk.Frame):
             who.pack(side="left", anchor="n")
             widgets.Pill(who, row["who"], "fixed" if row["auto"] else "person").pack(side="left")
             if row["undone"]:
-                widgets.Pill(line, "Undone", "cancelled").pack(side="right", anchor="n", padx=(16, 0))
+                widgets.Pill(line, "Undone", "cancelled").pack(side="right", anchor="n", padx=(px(16), 0))
             text = parts.frame(line)
             text.pack(side="left", fill="x", expand=True)
             order = orders.get(row["order_id"])
             school = f"{fmt.DOT}{order.school_name}" if order is not None and order.school_name else ""
             label(text, f"{fmt.po_label(row['order_id'])}{school}", kind="caption", tone="muted",
-                  wrap=True).pack(fill="x", pady=(2, 0))
-            label(text, row["what"], bold=True, wrap=True).pack(fill="x", pady=(2, 0))
+                  wrap=True).pack(fill="x", pady=(px(2), 0))
+            label(text, row["what"], bold=True, wrap=True).pack(fill="x", pady=(px(2), 0))
             if row["note"]:
-                label(text, f"Why: {row['note']}", kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(2, 0))
+                label(text, f"Why: {row['note']}", kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(px(2), 0))
             parts.bind_tree(line, "<ButtonRelease-1>", lambda _e, o=row["order_id"]: self.open(o))
             stack = [line]
             while stack:  # the pointing hand anywhere on the row, so it reads as something to click

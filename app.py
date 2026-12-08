@@ -24,25 +24,32 @@ startup.stop_if(startup.packages_problem())
 
 import tkinter as tk  # noqa: E402
 
-from freight_desk.gui import theme, widgets  # noqa: E402
-from freight_desk.gui.desk import Desk, DeskPaths  # noqa: E402
-from freight_desk.gui.main_window import MainWindow  # noqa: E402
+from freight_desk.gui import scale  # noqa: E402  (imports nothing else from the window, see main())
 from freight_desk.settings import SettingsError, load_settings  # noqa: E402
 
 
 def main() -> None:
     """Build the window over the standard database and folders, and run it until it is closed."""
+    scale.enable_hidpi()  # before the first window exists
+    root = tk.Tk()
+    root.withdraw()  # stay hidden until the window is built at the right size
+    scale.setup(root)  # pick the size of everything for this screen (Windows display scaling, screen size)
+
+    # Only now import the screens: their sizes (SPACE = px(8), ...) are worked out with this screen's scale.
+    from freight_desk.gui import theme
+    from freight_desk.gui.desk import Desk, DeskPaths
+    from freight_desk.gui.main_window import MainWindow
+
     paths = DeskPaths.default()
     try:
         settings = load_settings(paths.reference / "settings.json")
     except SettingsError as error:
+        root.destroy()
         startup.stop_if(str(error))
-    widgets.enable_hidpi()  # before the first window exists
-    root = tk.Tk()
-    widgets.pin_text_scaling(root)  # Windows: tk scaling 1.0, since the layout is in fixed pixels, fonts must be too
     desk = Desk(paths, settings)
     theme.apply(root, desk.settings.theme)
     MainWindow(root, desk)
+    root.deiconify()
     root.mainloop()
 
 
