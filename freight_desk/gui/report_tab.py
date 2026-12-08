@@ -16,6 +16,7 @@ from freight_desk.gui.scale import px
 
 CHART_DPI = px(100)          # the embedded chart's resolution; the saved PNG keeps report.py's own
 CHART_EVERY_S = 3.0       # while orders stream in, redraw the chart at most this often
+NEED_YOU_TILE = 1         # the number that opens Needs you
 
 
 def chart_ink() -> dict:
@@ -82,16 +83,26 @@ class ReportView(tk.Frame):
         self.page.pack(fill="x")
         self.bind("<Configure>", lambda _e: self._fit_page(), add="+")
         self.page.inner.bind("<Configure>", lambda _e: self._fit_page(), add="+")
-        row = parts.frame(self.page.inner)
-        row.pack(fill="x")
+        # One panel holding the five numbers, split by thin lines: numbers to read, not five cards that look
+        # clickable. Only "need you" opens something (the Needs you screen), so only it reacts to the pointer.
+        strip = widgets.Card(self.page.inner, padding=px(4))
+        strip.pack(fill="x")
+        row = strip.body
         self.tiles = []
         for index in range(5):
-            row.columnconfigure(index, weight=1, uniform="kpi")
-            tile = widgets.KpiTile(row, "—", "")
+            row.columnconfigure(2 * index, weight=1, uniform="kpi")
+            if index:
+                tk.Frame(row, background=parts.colors()["border"], width=1).grid(row=0, column=2 * index - 1,
+                                                                                  sticky="ns", pady=px(12))
+            tile = widgets.KpiTile(row, "—", "", border=False, hover=index == NEED_YOU_TILE)
             caption = tile.caption_label
             caption.bind("<Configure>", lambda e, w=caption: w.configure(wraplength=max(40, e.width)))
-            tile.grid(row=0, column=index, sticky="nsew", padx=(0 if index == 0 else px(12), 0))
+            tile.grid(row=0, column=2 * index, sticky="nsew")
             self.tiles.append(tile)
+        need_you = self.tiles[NEED_YOU_TILE]
+        parts.bind_tree(need_you, "<Button-1>", lambda _e: self.window.show("queue"))
+        need_you.configure(cursor=widgets.hand_cursor(need_you))
+        need_you.value_label.configure(foreground=parts.colors()["attention_text"])  # the same orange as its pills
         self.chart_card = widgets.Card(self.page.inner, padding=px(16))
         self.chart_card.pack(fill="x", pady=(px(16), 0))
 

@@ -5,7 +5,7 @@ import tkinter as tk
 from datetime import date
 
 from freight_desk.gui import format as fmt
-from freight_desk.gui import parts, widgets, wording
+from freight_desk.gui import parts, theme, widgets, wording
 from freight_desk.gui.parts import SPACE, label
 from freight_desk.gui.scale import px
 
@@ -82,8 +82,12 @@ def detail_pieces(detail: str) -> list[str]:
 
 def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets.Card:
     """Build one side-by-side price tile, with the button that books it at the bottom."""
-    tile = widgets.Card(parent, padding=TILE_PADDING)
-    tile.set_selected(note is not None)
+    c = parts.colors()
+    # A soft block, not a card inside the panel card; the recommended choice is tinted in the accent color.
+    recommended = note is not None
+    fill = theme.tint(c["accent"], 0.92, toward=c["surface"]) if recommended else c["bg"]
+    tile = widgets.Card(parent, padding=TILE_PADDING, fill=fill, border=False,
+                        outline=c["focus_border"] if recommended else None)
     body = tile.body
     tile.unwrapped = []  # what can't wrap (the button, the price): the tile is never made narrower than these
     if make_button is not None:

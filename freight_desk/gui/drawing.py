@@ -21,7 +21,7 @@ CARD_RADIUS = px(10)
 PILL_KINDS = ("booked", "needs_you", "held", "cancelled", "dropped", "fixed")
 # Which palette color each pill kind is built from.
 _PILL_BASE = {
-    "booked": "ok_text", "needs_you": "danger_text", "held": "held_text",
+    "booked": "ok_text", "needs_you": "attention_text", "held": "held_text",
     "cancelled": "muted_text", "dropped": "muted_text", "fixed": "accent",
 }
 

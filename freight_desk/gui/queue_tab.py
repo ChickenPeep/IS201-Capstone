@@ -64,6 +64,8 @@ class QueueView(tk.Frame):
         self.footer.pack(fill="x")
         self.panel_card.body.bind("<Configure>", lambda _e: self._fit_panel(), add="+")
         self.panel.inner.bind("<Configure>", lambda _e: self._fit_panel(), add="+")
+        self.footer.bind("<Configure>", lambda _e: self._fit_panel(), add="+")  # the choices can change height
+        # after they are drawn (price tiles go side by side once their row has its width)
 
         self.empty = parts.frame(self)
         self._build_empty()
@@ -137,7 +139,7 @@ class QueueView(tk.Frame):
         wrapper.keep_whole = True  # the list ends between cards, never through one
         options = {"before": before} if before is not None else {}
         wrapper.pack(fill="x", **options)
-        card = widgets.Card(wrapper, padding=px(16))
+        card = widgets.Card(wrapper, padding=px(16), hover=True)
         card.pack(fill="x", pady=(0, CARD_GAP))
         self._fill_card(card, order)
         entry = {"wrapper": wrapper, "card": card, "sig": self._signature(order)}
