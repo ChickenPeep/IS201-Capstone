@@ -10,8 +10,9 @@ import time
 import tkinter as tk
 
 from freight_desk.gui import drawing, theme, widgets
+from freight_desk.gui.scale import px
 
-SPACE = 8  # the spacing grid
+SPACE = px(8)  # the spacing grid
 
 
 no_orphan, keep_together, set_text = drawing.no_orphan, drawing.keep_together, drawing.set_text  # wrapping text
@@ -47,7 +48,7 @@ def label(parent: tk.Misc, text: str = "", kind: str = "body", tone: str = "text
                       anchor="w", justify="left", borderwidth=0, highlightthickness=0, padx=0, pady=0, **options)
     if wrap:
         set_text(widget, text)
-        widget.bind("<Configure>", lambda e: widget.configure(wraplength=max(40, e.width)))
+        widget.bind("<Configure>", lambda e: widget.configure(wraplength=max(px(40), e.width)))
     return widget
 
 
@@ -107,9 +108,9 @@ def typing_in(widget: object) -> bool:
 class ThinBar(tk.Canvas):
     """A slim scrollbar drawn on a canvas: a rounded thumb, darker on hover and while dragged, and no arrows."""
 
-    WIDTH = 12      # the bar's hit area; the thumb is drawn THUMB wide in its middle
-    THUMB = 6
-    MIN_THUMB = 32  # a long list still gets a thumb big enough to grab
+    WIDTH = px(12)      # the bar's hit area; the thumb is drawn THUMB wide in its middle
+    THUMB = px(6)
+    MIN_THUMB = px(32)  # a long list still gets a thumb big enough to grab
 
     def __init__(self, parent: tk.Misc, command, ground: str | None = None) -> None:
         """Build the bar; command is a yview-style function, e.g. a canvas's yview."""
@@ -156,7 +157,7 @@ class ThinBar(tk.Canvas):
         fill = c["input_border"] if self._hover or self._grab else rest
         top, bottom = self._thumb()
         left = (self.WIDTH - self.THUMB) / 2
-        drawing.draw_round(self, (left, top + 2, left + self.THUMB, bottom - 2), self.THUMB / 2, fill)
+        drawing.draw_round(self, (left, top + px(2), left + self.THUMB, bottom - px(2)), self.THUMB / 2, fill)
 
     def _set_hover(self, hover: bool) -> None:
         """Record the hover state and repaint."""
@@ -255,7 +256,7 @@ class ScrollFrame(tk.Frame):
         self.canvas.yview_moveto(0)
 
 
-def clean_cut(container: tk.Misc, limit: int, minimum: int = 48) -> int:
+def clean_cut(container: tk.Misc, limit: int, minimum: int = px(48)) -> int:
     """Return the tallest height up to limit at which no line of text or control inside container is sliced in two.
 
     Measured with the contents scrolled to the top; a widget marked keep_whole is never cut inside. If the cut would

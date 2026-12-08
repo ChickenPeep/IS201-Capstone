@@ -8,10 +8,11 @@ from freight_desk.gui import decision, dialogs, parts, widgets
 from freight_desk.gui import format as fmt
 from freight_desk.gui.parts import SPACE, label
 from freight_desk.models import NEEDS_YOU
+from freight_desk.gui.scale import px
 
-CARD_GAP = 12  # space between queue cards
-PANEL_GAP = 24  # space between the decision panel's facts and its choices
-FACTS_MIN = 180  # the choices are pinned in view only while the facts still get this much (reason, school, evidence)
+CARD_GAP = px(12)  # space between queue cards
+PANEL_GAP = px(24)  # space between the decision panel's facts and its choices
+FACTS_MIN = px(180)  # the choices are pinned in view only while the facts still get this much (reason, school, evidence)
 
 log = logging.getLogger(__name__)
 
@@ -19,7 +20,7 @@ log = logging.getLogger(__name__)
 class QueueView(tk.Frame):
     """The default screen. Only orders the tool couldn't resolve appear here, one decision each."""
 
-    LIST_WIDTH = 368
+    LIST_WIDTH = px(368)
 
     def __init__(self, parent: tk.Misc, window) -> None:
         """Build the empty screen; refresh() fills it from the store."""
@@ -42,10 +43,10 @@ class QueueView(tk.Frame):
         self._unpinned_at = 0  # the panel height at which the choices stopped being pinned
 
         head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
-        head.pack(fill="x", pady=(0, 16))
+        head.pack(fill="x", pady=(0, px(16)))
         label(head, "Needs you", kind="title").pack(side="left")
         self.count_label = label(head, "", tone="muted")
-        self.count_label.pack(side="left", padx=(12, 0), pady=(6, 0))
+        self.count_label.pack(side="left", padx=(px(12), 0), pady=(px(6), 0))
 
         self.body = parts.frame(self)
         self.body.pack(fill="both", expand=True)
@@ -55,8 +56,8 @@ class QueueView(tk.Frame):
         self.list.pack_propagate(False)
         self.body.bind("<Configure>", lambda _e: self._fit_list(), add="+")
         self.list.inner.bind("<Configure>", lambda _e: self._fit_list(), add="+")
-        self.panel_card = widgets.Card(self.body, padding=24)
-        self.panel_card.pack(side="left", fill="both", expand=True, padx=(24, 0))
+        self.panel_card = widgets.Card(self.body, padding=px(24))
+        self.panel_card.pack(side="left", fill="both", expand=True, padx=(px(24), 0))
         self.panel = parts.ScrollFrame(self.panel_card.body, edges=True)
         self.panel.pack(fill="x", pady=(0, PANEL_GAP))
         self.footer = parts.frame(self.panel_card.body)  # the choices: right under the facts, or pinned when they scroll
@@ -75,18 +76,18 @@ class QueueView(tk.Frame):
         holder = parts.frame(self.empty)
         holder.place(relx=0.5, rely=0.38, anchor="center")
         soft, strong = widgets.pill_colors("booked", c["bg"])
-        mark = tk.Canvas(holder, width=72, height=72, background=c["bg"], highlightthickness=0, borderwidth=0)
-        mark.create_oval(0, 0, 71, 71, fill=soft, outline="")
-        mark.create_text(36, 37, text="✓", fill=strong, font=widgets.bold("title"))
+        mark = tk.Canvas(holder, width=px(72), height=px(72), background=c["bg"], highlightthickness=0, borderwidth=0)
+        mark.create_oval(0, 0, px(72) - 1, px(72) - 1, fill=soft, outline="")
+        mark.create_text(px(36), px(37), text="✓", fill=strong, font=widgets.bold("title"))
         mark.pack()
         self.empty_title = label(holder, "", kind="title")
         self.empty_title.configure(anchor="center", justify="center")
-        self.empty_title.pack(pady=(16, 0))
+        self.empty_title.pack(pady=(px(16), 0))
         self.empty_body = label(holder, "", tone="muted")
         self.empty_body.configure(anchor="center", justify="center")
         self.empty_body.pack(pady=(SPACE, 0))
         widgets.Button(holder, "See all orders", kind="secondary",
-                       command=lambda: self.window.show("orders")).pack(pady=(24, 0))
+                       command=lambda: self.window.show("orders")).pack(pady=(px(24), 0))
 
     def _show_empty(self, empty: bool) -> None:
         """Swap between the queue and the empty-state message."""
@@ -121,8 +122,8 @@ class QueueView(tk.Frame):
         urgent = fmt.due_urgent(order.due_date, today)
         label(top, fmt.due_short(order.due_date, today), kind="caption", tone="danger" if urgent else "muted",
               bold=urgent).pack(side="right")
-        label(body, order.school_name or "School name missing").pack(fill="x", pady=(4, 0))
-        label(body, fmt.size_text(order), kind="caption", tone="muted").pack(fill="x", pady=(2, 0))
+        label(body, order.school_name or "School name missing").pack(fill="x", pady=(px(4), 0))
+        label(body, fmt.size_text(order), kind="caption", tone="muted").pack(fill="x", pady=(px(2), 0))
         pill_row = parts.frame(body)
         pill_row.pack(fill="x", pady=(SPACE, 0))
         widgets.Pill(pill_row, fmt.reason_short(order.reason_code), "needs_you").pack(side="left")
@@ -136,7 +137,7 @@ class QueueView(tk.Frame):
         wrapper.keep_whole = True  # the list ends between cards, never through one
         options = {"before": before} if before is not None else {}
         wrapper.pack(fill="x", **options)
-        card = widgets.Card(wrapper, padding=16)
+        card = widgets.Card(wrapper, padding=px(16))
         card.pack(fill="x", pady=(0, CARD_GAP))
         self._fill_card(card, order)
         entry = {"wrapper": wrapper, "card": card, "sig": self._signature(order)}
@@ -232,7 +233,7 @@ class QueueView(tk.Frame):
     def _fit_list(self) -> None:
         """Make the card list end between two cards (a hairline marks more below), not through one."""
         space = self.body.winfo_height()
-        height = parts.clean_cut(self.list.inner, space, minimum=120) if space > 1 else 1
+        height = parts.clean_cut(self.list.inner, space, minimum=px(120)) if space > 1 else 1
         if int(self.list.cget("height")) != max(1, height):
             self.list.configure(height=max(1, height))
 
@@ -247,7 +248,7 @@ class QueueView(tk.Frame):
             if self._pinned:
                 pinned = body - self._choices.winfo_reqheight() - PANEL_GAP >= FACTS_MIN
             else:  # pinned again only once the window grows; measuring the moved choices could flip it back and forth
-                pinned = body > self._unpinned_at + 40
+                pinned = body > self._unpinned_at + px(40)
             if pinned != self._pinned:
                 self._unpinned_at = body
                 self._pinned = pinned
@@ -360,7 +361,7 @@ class QueueView(tk.Frame):
         if self.message is not None and self.message.winfo_exists():
             parts.set_text(self.message, text)
             if not self.message.winfo_ismapped():
-                self.message.pack(fill="x", pady=(12, 0), before=self.flow)
+                self.message.pack(fill="x", pady=(px(12), 0), before=self.flow)
 
     def _after_action(self, after) -> None:
         """Confirm the decision with a toast, close the card if the order left the queue, and select the next one."""

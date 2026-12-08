@@ -117,11 +117,14 @@ class SourceTests(unittest.TestCase):
             wheel(type("Event", (), {"delta": delta, "num": "??", "x_root": 0, "y_root": 0})())
         self.assertEqual(area.moves, [-1, -1, -1, 1])
 
-    def test_the_window_pins_text_scaling_right_after_it_is_made(self):
+    def test_the_window_picks_its_scale_before_any_screen_is_imported(self):
         source = (Path(widgets.__file__).parents[2] / "app.py").read_text(encoding="utf-8")
         lines = [line.strip() for line in source.splitlines()]
         made = lines.index("root = tk.Tk()")
-        self.assertTrue(lines[made + 1].startswith("widgets.pin_text_scaling(root)"), lines[made + 1])
+        setup = next(i for i, line in enumerate(lines) if line.startswith("scale.setup(root)"))
+        first_screen = next(i for i, line in enumerate(lines) if line.startswith("from freight_desk.gui.main_window"))
+        self.assertLess(made, setup)
+        self.assertLess(setup, first_screen)
 
     def test_spacing_sits_on_the_4px_half_grid(self):
         spacings = [widgets.Pill.PAD_X, widgets.Button.PAD_X, widgets.Button.HINT_GAP, widgets.Button.CAP_EDGE,

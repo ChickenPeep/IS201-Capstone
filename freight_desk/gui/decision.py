@@ -7,8 +7,9 @@ from datetime import date
 from freight_desk.gui import format as fmt
 from freight_desk.gui import parts, widgets, wording
 from freight_desk.gui.parts import SPACE, label
+from freight_desk.gui.scale import px
 
-TILE_PADDING = 16
+TILE_PADDING = px(16)
 MAX_TILES = 3  # more priced options than this are compared as rows instead of side-by-side tiles
 
 # What a price tile's own button says, by the action it runs.
@@ -21,12 +22,12 @@ def _bullets(parent: tk.Misc, lines: list[str], kind: str = "body", tone: str = 
     """Add one line per item, each behind a muted bullet, wrapping to the panel's width."""
     for line in lines:
         row = parts.frame(parent)
-        row.pack(fill="x", pady=(4, 0))
+        row.pack(fill="x", pady=(px(4), 0))
         label(row, "•", kind=kind, tone="muted").pack(side="left", anchor="n", padx=(0, SPACE))
         label(row, line, kind=kind, tone=tone, wrap=True).pack(side="left", fill="x", expand=True)
 
 
-def _caption(parent: tk.Misc, text: str, top: int = 24) -> None:
+def _caption(parent: tk.Misc, text: str, top: int = px(24)) -> None:
     """Add a small bold section caption above a block."""
     label(parent, text, kind="caption", tone="muted", bold=True).pack(fill="x", pady=(top, SPACE))
 
@@ -50,27 +51,27 @@ def _suggestion(parent: tk.Misc, order, names: dict) -> None:
     soft = widgets.pill_colors("fixed", c["surface"])[0]
     box = parts.frame(parent, ground=soft)
     box.keep_whole = True  # a panel too short for it cuts above the tinted box, never inside it
-    box.pack(fill="x", pady=(16, 0))
+    box.pack(fill="x", pady=(px(16), 0))
     inner = parts.frame(box, ground=soft)
-    inner.pack(fill="x", padx=16, pady=12)
+    inner.pack(fill="x", padx=px(16), pady=px(12))
     label(inner, "Suggested fix", kind="caption", tone="accent", bold=True).pack(fill="x")
     label(inner, wording.readable(fmt.suggestion_text(order.suggestion), names), bold=True, wrap=True).pack(
-        fill="x", pady=(4, 0))
+        fill="x", pady=(px(4), 0))
     _bullets(inner, wording.suggestion_evidence(order, names), kind="caption", tone="muted")
 
 
 def _compare(parent: tk.Misc, rows: list[tuple[str, str, str]]) -> None:
     """Compare a duplicate PO with its first copy, one differing field per row."""
-    _caption(parent, "How this copy differs from the first", top=16)
+    _caption(parent, "How this copy differs from the first", top=px(16))
     table = parts.frame(parent)
     table.pack(fill="x")
-    table.columnconfigure((1, 2), minsize=120)
+    table.columnconfigure((1, 2), minsize=px(120))
     for column, words in ((1, "First copy"), (2, "This copy")):
-        label(table, words, kind="caption", tone="muted").grid(row=0, column=column, sticky="w", padx=(0, 32))
+        label(table, words, kind="caption", tone="muted").grid(row=0, column=column, sticky="w", padx=(0, px(32)))
     for number, (name, first, this) in enumerate(rows, start=1):
-        label(table, name, tone="muted").grid(row=number, column=0, sticky="w", padx=(0, 32), pady=(4, 0))
-        label(table, first).grid(row=number, column=1, sticky="w", padx=(0, 32), pady=(4, 0))
-        label(table, this, bold=True).grid(row=number, column=2, sticky="w", padx=(0, 32), pady=(4, 0))
+        label(table, name, tone="muted").grid(row=number, column=0, sticky="w", padx=(0, px(32)), pady=(px(4), 0))
+        label(table, first).grid(row=number, column=1, sticky="w", padx=(0, px(32)), pady=(px(4), 0))
+        label(table, this, bold=True).grid(row=number, column=2, sticky="w", padx=(0, px(32)), pady=(px(4), 0))
 
 
 def detail_pieces(detail: str) -> list[str]:
@@ -87,24 +88,24 @@ def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets
     tile.unwrapped = []  # what can't wrap (the button, the price): the tile is never made narrower than these
     if make_button is not None:
         button = make_button(body)
-        button.pack(side="bottom", anchor="w", pady=(12, 0))
+        button.pack(side="bottom", anchor="w", pady=(px(12), 0))
         tile.unwrapped.append(button)
     if note:  # the reason sits above the button, so every tile's name and price stay on the same lines
         label(body, note, kind="caption", tone="accent", bold=True, wrap=True).pack(side="bottom", fill="x",
-                                                                                   pady=(8, 0))
+                                                                                   pady=(px(8), 0))
     name = label(body, card["label"], kind="caption", tone="muted", bold=True, wrap=True)
     name.configure(text=card["label"])  # a long carrier name (large text) wraps at any space, never inside a word
     name.pack(fill="x")
     price = label(body, card["price"], kind="title")
-    price.pack(fill="x", pady=(4, 0))
+    price.pack(fill="x", pady=(px(4), 0))
     tile.unwrapped.append(price)
     if card["detail"]:  # wraps between its parts ("arrives Aug 3"), never inside one
         detail = parts.Flow(body, gap=SPACE // 2)
-        detail.pack(fill="x", pady=(4, 0))
+        detail.pack(fill="x", pady=(px(4), 0))
         for words in detail_pieces(card["detail"]):
             detail.add(label(detail, words, kind="caption", tone="muted"))
     for flag in card["flags"]:
-        label(body, flag, kind="caption", tone="danger", wrap=True).pack(fill="x", pady=(4, 0))
+        label(body, flag, kind="caption", tone="danger", wrap=True).pack(fill="x", pady=(px(4), 0))
     return tile
 
 
@@ -127,7 +128,7 @@ def _tiles(parent: tk.Misc, cards: list[dict], recommended: int | None, note: st
     def needed() -> int:
         """Return the narrowest a tile may be: its widest button or price, plus the tile's padding and border."""
         widest = max((part.winfo_reqwidth() for tile in tiles for part in tile.unwrapped), default=0)
-        return widest + 2 * (TILE_PADDING + 2)  # padding and border on each side
+        return widest + 2 * (TILE_PADDING + px(2))  # padding and border on each side
 
     def lay_out(_event=None) -> None:
         """Grid the tiles in one row, or one under another when the row is too narrow for them."""
@@ -165,7 +166,7 @@ def _rows(parent: tk.Misc, cards: list[dict], recommended: int | None, note: str
         make_button = buttons.get(index)
         if make_button is not None:
             make_button(row).pack(side="right", anchor="center")
-        label(row, card["price"], bold=True).pack(side="right", anchor="center", padx=(16, SPACE))
+        label(row, card["price"], bold=True).pack(side="right", anchor="center", padx=(px(16), SPACE))
         left = parts.frame(row)
         left.pack(side="left", fill="x", expand=True)
         label(left, card["label"], bold=True).pack(fill="x")
@@ -197,16 +198,16 @@ def _header(parent: tk.Misc, desk, order, today: date, names: dict, compared: bo
     urgent = fmt.due_urgent(order.due_date, today)
     label(head, fmt.due_text(order.due_date, today), kind="caption", tone="danger" if urgent else "muted",
           bold=urgent).pack(side="right")
-    label(parent, order.school_name or "School name missing", kind="title", wrap=True).pack(fill="x", pady=(12, 0))
+    label(parent, order.school_name or "School name missing", kind="title", wrap=True).pack(fill="x", pady=(px(12), 0))
     label(parent, f"{fmt.po_label(order.order_id)}{fmt.DOT}{fmt.size_text(order)}", tone="muted",
-          wrap=True).pack(fill="x", pady=(4, 0))
-    parts.rule(parent).pack(fill="x", pady=16)
+          wrap=True).pack(fill="x", pady=(px(4), 0))
+    parts.rule(parent).pack(fill="x", pady=px(16))
     label(parent, wording.readable(order.reason_text, names), kind="section", wrap=True).pack(fill="x")
     evidence = [] if compared else wording.evidence_lines(order, names)  # a duplicate's table says what differs
     _bullets(parent, evidence)
     address = fmt.address_text(order.street, order.city, order.state, order.zip)
     if desk.ship_to(order) is not None or not any(address in line for line in evidence):  # never said twice
-        label(parent, _ship_line(desk, order), kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(12, 0))
+        label(parent, _ship_line(desk, order), kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(px(12), 0))
 
 
 def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], today: date, on_option) -> dict:
@@ -258,7 +259,7 @@ def render(parent: tk.Misc, footer: tk.Misc, desk, order, options: list[dict], t
 
     message = label(footer, "", tone="danger", wrap=True)  # packed above the button row only when there is a problem
     flow = parts.Flow(footer, gap=SPACE // 2)
-    flow.pack(fill="x", pady=(12 if tiles else 0, 0))
+    flow.pack(fill="x", pady=(px(12) if tiles else 0, 0))
     rest = [i for i in range(len(specs)) if buttons[i] is None]
     rest.sort(key=lambda i: (specs[i]["group"] != "decide", i))  # the decision first, then edit, hold and cancel
     for index in rest:
