@@ -8,6 +8,7 @@ from freight_desk.gui import format as fmt
 from freight_desk.gui import parts, widgets, wording
 from freight_desk.gui.parts import SPACE, label
 
+TILE_PADDING = 16
 MAX_TILES = 3  # more priced options than this are compared as rows instead of side-by-side tiles
 
 # What a price tile's own button says, by the action it runs.
@@ -80,18 +81,23 @@ def detail_pieces(detail: str) -> list[str]:
 
 def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets.Card:
     """Build one side-by-side price tile, with the button that books it at the bottom."""
-    tile = widgets.Card(parent, padding=16)
+    tile = widgets.Card(parent, padding=TILE_PADDING)
     tile.set_selected(note is not None)
     body = tile.body
+    tile.unwrapped = []  # what can't wrap (the button, the price): the tile is never made narrower than these
     if make_button is not None:
-        make_button(body).pack(side="bottom", anchor="w", pady=(12, 0))
+        button = make_button(body)
+        button.pack(side="bottom", anchor="w", pady=(12, 0))
+        tile.unwrapped.append(button)
     if note:  # the reason sits above the button, so every tile's name and price stay on the same lines
         label(body, note, kind="caption", tone="accent", bold=True, wrap=True).pack(side="bottom", fill="x",
                                                                                    pady=(8, 0))
     name = label(body, card["label"], kind="caption", tone="muted", bold=True, wrap=True)
     name.configure(text=card["label"])  # a long carrier name (large text) wraps at any space, never inside a word
     name.pack(fill="x")
-    label(body, card["price"], kind="title").pack(fill="x", pady=(4, 0))
+    price = label(body, card["price"], kind="title")
+    price.pack(fill="x", pady=(4, 0))
+    tile.unwrapped.append(price)
     if card["detail"]:  # wraps between its parts ("arrives Aug 3"), never inside one
         detail = parts.Flow(body, gap=SPACE // 2)
         detail.pack(fill="x", pady=(4, 0))
@@ -102,16 +108,48 @@ def _tile(parent: tk.Misc, card: dict, note: str | None, make_button) -> widgets
     return tile
 
 
-def _tiles(parent: tk.Misc, cards: list[dict], recommended: int | None, note: str | None, buttons: dict) -> None:
-    """Lay out up to three price tiles side by side, equal widths and heights."""
+def tile_fits(width: int, count: int, needed: int) -> bool:
+    """Return True when count tiles side by side, SPACE apart, each get at least needed pixels of width."""
+    return width <= 1 or (width - SPACE * (count - 1)) // max(1, count) >= needed
+
+
+def _tiles(parent: tk.Misc, cards: list[dict], recommended: int | None, note: str | None, buttons: dict) -> tk.Frame:
+    """Lay out up to three price tiles side by side, equal widths and heights; stacked when they would be too narrow.
+
+    A tile is too narrow when its button (or price) would be squeezed: the button keeps its full label.
+    """
     row = parts.frame(parent)
     row.pack(fill="x")
-    for index, card in enumerate(cards):
-        if index:  # a fixed gap column, so every tile column gets the same width
-            row.columnconfigure(2 * index - 1, minsize=SPACE)
-        row.columnconfigure(2 * index, weight=1, uniform="tile")
-        tile = _tile(row, card, note if index == recommended else None, buttons.get(index))
-        tile.grid(row=0, column=2 * index, sticky="nsew")
+    tiles = [_tile(row, card, note if index == recommended else None, buttons.get(index))
+             for index, card in enumerate(cards)]
+    row.stacked = None
+
+    def needed() -> int:
+        """Return the narrowest a tile may be: its widest button or price, plus the tile's padding and border."""
+        widest = max((part.winfo_reqwidth() for tile in tiles for part in tile.unwrapped), default=0)
+        return widest + 2 * (TILE_PADDING + 2)  # padding and border on each side
+
+    def lay_out(_event=None) -> None:
+        """Grid the tiles in one row, or one under another when the row is too narrow for them."""
+        stacked = not tile_fits(row.winfo_width(), len(tiles), needed())
+        if stacked == row.stacked:
+            return
+        row.stacked = stacked
+        for column in range(2 * len(tiles)):
+            row.columnconfigure(column, weight=0, minsize=0, uniform="")
+        for index, tile in enumerate(tiles):
+            if stacked:
+                row.columnconfigure(0, weight=1)
+                tile.grid(row=index, column=0, sticky="nsew", pady=(SPACE if index else 0, 0))
+            else:
+                if index:  # a fixed gap column, so every tile column gets the same width
+                    row.columnconfigure(2 * index - 1, minsize=SPACE)
+                row.columnconfigure(2 * index, weight=1, uniform="tile")
+                tile.grid(row=0, column=2 * index, sticky="nsew", pady=0)
+
+    lay_out()
+    row.bind("<Configure>", lay_out, add="+")
+    return row
 
 
 def _rows(parent: tk.Misc, cards: list[dict], recommended: int | None, note: str | None, buttons: dict) -> None:

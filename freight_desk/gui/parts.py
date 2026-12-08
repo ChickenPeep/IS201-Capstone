@@ -200,6 +200,9 @@ class ScrollFrame(tk.Frame):
         self.inner = tk.Frame(self.canvas, background=ground, borderwidth=0, highlightthickness=0)
         self._window = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
         self.canvas.configure(yscrollcommand=self._on_scroll)
+        # The bar's room is always kept (it paints nothing until the contents overflow). Showing and hiding it
+        # changed the width, wrapped text re-flowed, and the two could resize each other forever.
+        self.bar.pack(side="right", fill="y", padx=(SPACE // 2, 0))
         self.canvas.pack(side="left", fill="both", expand=True)
         self._edges = [rule(self.canvas), rule(self.canvas)] if edges else []
         self.inner.bind("<Configure>", self._fit)
@@ -213,14 +216,11 @@ class ScrollFrame(tk.Frame):
         self._show_bar(self.inner.winfo_reqheight() > self.canvas.winfo_height() + 1)
 
     def _show_bar(self, show: bool) -> None:
-        """Show or hide the scrollbar."""
+        """Record whether the contents overflow (the bar draws its thumb only then); back to the top when they fit."""
         if show == self._bar_shown:
             return
         self._bar_shown = show
-        if show:
-            self.bar.pack(side="right", fill="y", padx=(SPACE // 2, 0), before=self.canvas)
-        else:
-            self.bar.pack_forget()
+        if not show:
             self.canvas.yview_moveto(0)
 
     def _on_scroll(self, first: str, last: str) -> None:

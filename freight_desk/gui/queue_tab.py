@@ -11,6 +11,7 @@ from freight_desk.models import NEEDS_YOU
 
 CARD_GAP = 12  # space between queue cards
 PANEL_GAP = 24  # space between the decision panel's facts and its choices
+FACTS_MIN = 180  # the choices are pinned in view only while the facts still get this much (reason, school, evidence)
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +37,9 @@ class QueueView(tk.Frame):
         self._panel_sig = None
         self._prefer_index = 0
         self._built = False
+        self._pinned = True  # choices pinned under the facts; False on a short window, where the whole panel scrolls
+        self._choices: tk.Frame | None = None  # what holds the choices: the footer, or a frame under the facts
+        self._unpinned_at = 0  # the panel height at which the choices stopped being pinned
 
         head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
         head.pack(fill="x", pady=(0, 16))
@@ -199,6 +203,8 @@ class QueueView(tk.Frame):
         """Select a card and show its decision panel."""
         if self.selected in self.cards and self.selected != order_id:
             self.cards[self.selected]["card"].set_selected(False)
+        if order_id != self.selected:
+            self._pinned = True  # each order starts pinned; _fit_panel unpins it if its choices leave too little room
         self.selected = order_id
         entry = self.cards.get(order_id)
         if entry is None:
@@ -231,31 +237,64 @@ class QueueView(tk.Frame):
             self.list.configure(height=max(1, height))
 
     def _fit_panel(self) -> None:
-        """Put the choices right under the facts; when the facts don't fit, cut them between lines, never through one."""
-        space = self.panel_card.body.winfo_height() - self.footer.winfo_reqheight() - PANEL_GAP
+        """Put the choices right under the facts; when the facts don't fit, cut them between lines, never through one.
+
+        On a short window the pinned choices would leave the facts almost no room (the reason and school cut away),
+        so the choices move under the facts and the whole panel scrolls instead.
+        """
+        body = self.panel_card.body.winfo_height()
+        if body > 1 and self._choices is not None and self._choices.winfo_exists():
+            if self._pinned:
+                pinned = body - self._choices.winfo_reqheight() - PANEL_GAP >= FACTS_MIN
+            else:  # pinned again only once the window grows; measuring the moved choices could flip it back and forth
+                pinned = body > self._unpinned_at + 40
+            if pinned != self._pinned:
+                self._unpinned_at = body
+                self._pinned = pinned
+                self._panel_sig = None
+                if self.selected is not None:
+                    self.after_idle(self._redraw_selected)
+        space = body - self.footer.winfo_reqheight() - PANEL_GAP
         needed = self.panel.inner.winfo_reqheight()
         # minimum=1: with very little room (large text, tall tiles) still end between lines, never through one
         height = needed if needed <= space else parts.clean_cut(self.panel.inner, space, minimum=1)
         if int(self.panel.canvas.cget("height")) != max(1, height):
             self.panel.canvas.configure(height=max(1, height))
 
+    def _redraw_selected(self) -> None:
+        """Draw the selected order's panel again (after the choices moved between pinned and scrolling)."""
+        order = self.window.desk.store.get_order(self.selected) if self.selected else None
+        if order is not None:
+            self._render_panel(order)
+
     def _clear_panel(self) -> None:
         """Empty the decision panel."""
         for holder in (self.panel.inner, self.footer):
             for child in holder.winfo_children():
                 child.destroy()
+        self.footer.configure(height=1)  # an emptied frame keeps its old size in tk; shrink it (unpinned, it stays empty)
         self.options, self.buttons, self.message, self.flow, self._panel_sig = [], [], None, None, None
+        self._choices = None
 
     def _render_panel(self, order) -> None:
         """Draw the decision panel for an order, unless it already shows exactly this."""
         options = self.window.desk.engine.options_for(order.order_id)
-        sig = repr((order.to_dict(), options, self.window.desk.clock.today))
+        sig = repr((order.to_dict(), options, self.window.desk.clock.today, self._pinned))
         if sig == self._panel_sig:
             return
         self._clear_panel()
         content = parts.frame(self.panel.inner)
         content.pack(fill="both", expand=True)
-        drawn = decision.render(content, self.footer, self.window.desk, order, options,
+        if self._pinned:
+            choices = self.footer
+        else:
+            facts = parts.frame(content)
+            facts.pack(fill="x")
+            choices = parts.frame(content)
+            choices.pack(fill="x", pady=(PANEL_GAP, 0))
+            content = facts
+        self._choices = choices
+        drawn = decision.render(content, choices, self.window.desk, order, options,
                                 self.window.desk.clock.today, self.run_option)
         self.options, self.buttons = options, drawn["buttons"]
         self.message, self.flow = drawn["message"], drawn["flow"]
