@@ -14,24 +14,28 @@ DEFAULT = "dispatch"
 
 PRESETS: dict[str, dict] = {
     "dispatch": {
-        "BG": "#F6F1E7", "SURFACE": "#FFFFFF", "TEXT": "#1F2328", "MUTED": "#6B6F76",
-        "ACCENT": "#1F4E79", "ON_ACCENT": "#FFFFFF", "DANGER": "#B42318", "OK": "#1E7B4A",
-        "BORDER": "#D9D2C3", "FONT_FAMILY": "Helvetica", "FONT_SIZE": 13, "PAD": 10, "ROW_HEIGHT": 30,
+        "BG": "#F1F4F8", "SURFACE": "#FFFFFF", "TEXT": "#1F2328", "MUTED": "#5F6672",
+        "ACCENT": "#1F5AA6", "ON_ACCENT": "#FFFFFF", "DANGER": "#B42318", "OK": "#1E7B4A",
+        "ATTENTION": "#B54708", "BORDER": "#D8DEE7", "FONT_FAMILY": "Helvetica", "FONT_SIZE": 13, "PAD": 10,
+        "ROW_HEIGHT": 30,
     },
     "night": {
         "BG": "#0C0E13", "SURFACE": "#171A21", "TEXT": "#ECEAE4", "MUTED": "#9A9DA6",
         "ACCENT": "#F4A840", "ON_ACCENT": "#1C1008", "DANGER": "#FF8A7A", "OK": "#3DD68C",
-        "BORDER": "#2B2F38", "FONT_FAMILY": "Helvetica", "FONT_SIZE": 13, "PAD": 10, "ROW_HEIGHT": 30,
+        "ATTENTION": "#FDBA74", "BORDER": "#2B2F38", "FONT_FAMILY": "Helvetica", "FONT_SIZE": 13, "PAD": 10,
+        "ROW_HEIGHT": 30,
     },
     "bus": {
         "BG": "#FBF6E9", "SURFACE": "#FFFDF7", "TEXT": "#22201C", "MUTED": "#6E6658",
         "ACCENT": "#22201C", "ON_ACCENT": "#FFFFFF", "DANGER": "#C2410C", "OK": "#3F7D3A",
-        "BORDER": "#E3D9BF", "FONT_FAMILY": "Verdana", "FONT_SIZE": 12, "PAD": 10, "ROW_HEIGHT": 30,
+        "ATTENTION": "#B45309", "BORDER": "#E3D9BF", "FONT_FAMILY": "Verdana", "FONT_SIZE": 12, "PAD": 10,
+        "ROW_HEIGHT": 30,
     },
     "clean": {
         "BG": "#F4F5F7", "SURFACE": "#FFFFFF", "TEXT": "#111827", "MUTED": "#6B7280",
         "ACCENT": "#15803D", "ON_ACCENT": "#FFFFFF", "DANGER": "#DC2626", "OK": "#15803D",
-        "BORDER": "#E5E7EB", "FONT_FAMILY": "Helvetica", "FONT_SIZE": 13, "PAD": 14, "ROW_HEIGHT": 36,
+        "ATTENTION": "#C2410C", "BORDER": "#E5E7EB", "FONT_FAMILY": "Helvetica", "FONT_SIZE": 13, "PAD": 14,
+        "ROW_HEIGHT": 36,
     },
 }
 
@@ -40,7 +44,8 @@ MONO_CANDIDATES = ("Menlo", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "
 AA_TEXT = 4.5     # WCAG AA for body text
 AA_LARGE = 3.0    # WCAG AA for large bold text and for meaningful borders
 HOVER_MIN = 1.18  # a hover fill must differ at least this much from the card, or the hover can't be seen
-AMBER = "#E0A800"  # the held pill's hue is the preset's danger color mixed toward this, so "on hold" reads as waiting
+AMBER = "#E0A800"  # mixed into the danger color when a preset names no ATTENTION color
+VIOLET = "#7C3AED"  # the held pill's hue: "on hold" reads as paused, apart from the orange of needs you
 
 _INITIAL_ACTIVE: dict = {"name": DEFAULT, "family": None, "mono": None}
 # What apply() last chose, so font() with no name can follow the live window.
@@ -151,8 +156,10 @@ def palette(name: str) -> dict:
         "accent": accent, "hover": hover, "heading_hover": heading_hover,
         "muted_text": _readable(muted, page, toward=text),
         "danger_text": _readable(danger, page, toward=text),
+        # needs a decision, but isn't an emergency: orange, so red is left for what is due today or destructive
+        "attention_text": _readable(p.get("ATTENTION", tint(danger, 0.5, toward=AMBER)), page, toward=text),
         "ok_text": _readable(ok, page, toward=text),
-        "held_text": _readable(tint(danger, 0.95, toward=AMBER), page, toward=text),
+        "held_text": _readable(tint(danger, 0.9, toward=VIOLET), page, toward=text),
         "button_text": _readable(text, [surface, hover, border]),
         "heading_text": _readable(muted, [bg, heading_hover, border], toward=text),
         "tab_active_text": _readable(text, [hover]),

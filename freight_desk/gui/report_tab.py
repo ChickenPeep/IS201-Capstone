@@ -16,6 +16,21 @@ from freight_desk.gui.scale import px
 
 CHART_DPI = px(100)          # the embedded chart's resolution; the saved PNG keeps report.py's own
 CHART_EVERY_S = 3.0       # while orders stream in, redraw the chart at most this often
+NEED_YOU_TILE = 1         # the number that opens Needs you
+
+
+class ChartCanvas(FigureCanvasTkAgg):
+    """matplotlib's Tk canvas, kept at the size and resolution the report draws it at.
+
+    The stock canvas rescales its figure to the screen's pixel ratio when it first appears. On Windows that
+    ratio comes from tk scaling, which app.py pins to 1.0, and on Linux from the screen's DPI; the rescale
+    then shrinks the figure to the 1-pixel height the widget has before it is laid out, so the card showed
+    no chart (the saved PNG, drawn without Tk, was fine). The window's layout is in fixed pixels, so the
+    chart is too: this rescale is turned off.
+    """
+
+    def _update_device_pixel_ratio(self, event=None) -> None:
+        """Keep the figure as drawn (see the class note)."""
 
 
 def chart_ink() -> dict:
@@ -68,7 +83,7 @@ class ReportView(tk.Frame):
         self._chart_sig = None
         self._chart_at = 0.0
         self._chart_job = None
-        self.canvas: FigureCanvasTkAgg | None = None
+        self.canvas: ChartCanvas | None = None
 
         head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
         head.pack(fill="x", pady=(0, px(16)))
@@ -82,16 +97,26 @@ class ReportView(tk.Frame):
         self.page.pack(fill="x")
         self.bind("<Configure>", lambda _e: self._fit_page(), add="+")
         self.page.inner.bind("<Configure>", lambda _e: self._fit_page(), add="+")
-        row = parts.frame(self.page.inner)
-        row.pack(fill="x")
+        # One panel holding the five numbers, split by thin lines: numbers to read, not five cards that look
+        # clickable. Only "need you" opens something (the Needs you screen), so only it reacts to the pointer.
+        strip = widgets.Card(self.page.inner, padding=px(4))
+        strip.pack(fill="x")
+        row = strip.body
         self.tiles = []
         for index in range(5):
-            row.columnconfigure(index, weight=1, uniform="kpi")
-            tile = widgets.KpiTile(row, "—", "")
+            row.columnconfigure(2 * index, weight=1, uniform="kpi")
+            if index:
+                tk.Frame(row, background=parts.colors()["border"], width=1).grid(row=0, column=2 * index - 1,
+                                                                                  sticky="ns", pady=px(12))
+            tile = widgets.KpiTile(row, "—", "", border=False, hover=index == NEED_YOU_TILE)
             caption = tile.caption_label
             caption.bind("<Configure>", lambda e, w=caption: w.configure(wraplength=max(40, e.width)))
-            tile.grid(row=0, column=index, sticky="nsew", padx=(0 if index == 0 else px(12), 0))
+            tile.grid(row=0, column=2 * index, sticky="nsew")
             self.tiles.append(tile)
+        need_you = self.tiles[NEED_YOU_TILE]
+        parts.bind_tree(need_you, "<Button-1>", lambda _e: self.window.show("queue"))
+        need_you.configure(cursor=widgets.hand_cursor(need_you))
+        need_you.value_label.configure(foreground=parts.colors()["attention_text"])  # the same orange as its pills
         self.chart_card = widgets.Card(self.page.inner, padding=px(16))
         self.chart_card.pack(fill="x", pady=(px(16), 0))
 
@@ -116,8 +141,8 @@ class ReportView(tk.Frame):
         if sig == self._chart_sig or self._chart_job is not None:
             return
         wait = CHART_EVERY_S - (time.monotonic() - self._chart_at)
-        if wait <= 0:
-            self._draw_chart()
+        if wait <= 0:  # right after the numbers are on screen, so the screen opens before the chart is drawn
+            self._chart_job = self.after(1, self._chart_later)
         else:
             self._chart_job = self.after(int(wait * 1000), self._chart_later)
 
@@ -141,7 +166,7 @@ class ReportView(tk.Frame):
                 figure.tight_layout()
         if self.canvas is not None:
             self.canvas.get_tk_widget().destroy()
-        self.canvas = FigureCanvasTkAgg(figure, master=self.chart_card.body)
+        self.canvas = ChartCanvas(figure, master=self.chart_card.body)
         widget = self.canvas.get_tk_widget()
         widget.configure(background=parts.colors()["surface"], highlightthickness=0, borderwidth=0)
         widget.pack(fill="x")
