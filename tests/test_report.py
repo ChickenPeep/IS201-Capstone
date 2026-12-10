@@ -295,13 +295,27 @@ class ChartTests(unittest.TestCase):
         shown = [totals[label] for label in top_to_bottom]
         self.assertEqual(shown, sorted(shown, reverse=True))
 
-    def test_value_label_at_the_bar_end(self):
+    def test_one_number_at_each_bar_end_its_total(self):
         self.store.add_event("A4", AT, NEEDS_YOU, "Needs you", {"reason_code": "WEIGHT_DECIMAL"})
         ax = self.axes(report.build_chart_figure(self.store, Settings()))
         labels = [t.get_text() for t in ax.texts if t.get_text()]
-        self.assertEqual(len(labels), len(ax.get_yticklabels()))
-        self.assertIn("1 fixed · 1 set aside", labels)
-        self.assertEqual(labels.count("1"), len(labels) - 1)
+        self.assertEqual(labels, [str(fixed + aside) for _name, fixed, aside in report.outcome_rows(self.store)])
+        self.assertEqual(labels[0], "2")  # 1 fixed and 1 set aside: the split is the bar's two colors
+
+    def test_no_axis_or_grid_competes_with_the_bars(self):
+        ax = self.axes(report.build_chart_figure(self.store, Settings()))
+        self.assertEqual(list(ax.get_xticks()), [])
+        self.assertEqual(ax.get_xlabel(), "")
+        self.assertFalse(any(line.get_visible() for line in ax.get_xgridlines()))
+        self.assertEqual([side for side in ax.spines if ax.spines[side].get_visible()], ["left"])
+
+    def test_outcome_rows_pair_each_problem_with_its_two_counts(self):
+        rows = report.outcome_rows(self.store)
+        counts = report.failure_counts(self.store)
+        self.assertEqual([name for name, _f, _a in rows], list(dict.fromkeys(r["problem"] for r in counts)))
+        for name, fixed, aside in rows:
+            by_kind = {r["handled"]: r["count"] for r in counts if r["problem"] == name}
+            self.assertEqual((fixed, aside), (by_kind[report.FIXED], by_kind[report.SET_ASIDE]))
 
     def test_carrier_declined_label_says_what_happened(self):
         self.assertEqual(report.short_label(report.CARRIER_DECLINED), "Carrier declined → rebooked")
@@ -313,27 +327,20 @@ class ChartTests(unittest.TestCase):
         self.assertNotIn(("Weight in kilograms", "Fixed automatically"), {k for k, v in by_label.items() if v})
         self.assertEqual(by_label[("Duplicate PO", "Fixed automatically")], 1)
 
-    def test_palette_follows_the_theme(self):
-        fixed, set_aside = theme.CHART_COLORS("night")
+    def test_palette_follows_the_theme_and_a_dark_preset_saves_in_the_default_colors(self):
+        for name, pair in (("clean", theme.CHART_COLORS("clean")), ("night", theme.CHART_COLORS("dispatch"))):
+            figure = report.build_chart_figure(self.store, Settings(theme=name))
+            colors = {self.hex(p.get_facecolor()) for p in self.axes(figure).patches if p.get_width() > 0}
+            with self.subTest(name=name):
+                self.assertEqual(colors, {pair[0].upper(), pair[1].upper()})
+
+    def test_the_saved_chart_is_on_white_whatever_the_preset_with_no_rim_around_bars(self):
         figure = report.build_chart_figure(self.store, Settings(theme="night"))
-        colors = {self.hex(p.get_facecolor()) for p in self.axes(figure).patches if p.get_width() > 0}
-        self.assertEqual(colors, {fixed.upper(), set_aside.upper()})
-
-    def test_the_window_can_draw_the_chart_in_its_own_colors_and_the_saved_one_stays_light(self):
-        from matplotlib.colors import to_rgba
-
-        ink = theme.chart_ink("night")
-        figure = report.build_chart_figure(self.store, Settings(theme="night"), ink=ink)
         ax = self.axes(figure)
-        self.assertEqual(self.hex(figure.get_facecolor()), ink["background"].upper())
-        self.assertEqual(self.hex(ax.get_facecolor()), ink["background"].upper())
-        self.assertEqual(self.hex(to_rgba(figure._suptitle.get_color())), ink["text"].upper())
-        self.assertEqual(self.hex(to_rgba(ax.get_yticklabels()[0].get_color())), ink["text"].upper())
-        self.assertEqual(figure._suptitle.get_fontfamily()[0], ink["font"])
-        for patch in ax.patches:  # no white rim from seaborn's style around bars or between their parts
+        self.assertEqual(self.hex(figure.get_facecolor()), "#FFFFFF")
+        self.assertEqual(self.hex(ax.get_facecolor()), "#FFFFFF")
+        for patch in ax.patches:
             self.assertEqual(patch.get_linewidth(), 0)
-        light = report.build_chart_figure(self.store, Settings(theme="night"))
-        self.assertEqual(self.hex(light.get_facecolor()), "#FFFFFF")
 
     def test_clean_day_shows_a_friendly_message(self):
         with Store(":memory:") as store:

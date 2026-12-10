@@ -124,7 +124,7 @@ class WindowSmokeTests(unittest.TestCase):
             self._pump()
             self.assertEqual(self.window.current, name)
         self.assertGreater(len(self.window.orders.list.orders), 0)
-        self.assertIsNotNone(self.window.report.canvas)
+        self.assertTrue(self.window.report.chart.rows or self.window.report.chart.message)
 
     def test_a_narrow_status_line_breaks_only_between_its_parts(self):
         self.window._status_text = "198 orders · 188 handled on their own · 10 need you"
@@ -185,39 +185,35 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(parts.clean_cut(holder, offset + 110, minimum=1), offset + 110)  # already between rows
 
     def test_the_report_page_ends_between_chart_rows(self):
-        self.root.geometry("1280x800")
-        for _ in range(16):
-            self.window.demo_tick()
+        self.root.geometry("1100x700")
         self.window.show("report")
         self._pump(0.3)
         report = self.window.report
-        report._draw_chart()
+        chart = report.chart
+        chart.set_rows([(f"Problem {n}", 30 - n, n % 3) for n in range(24)])  # more rows than the window holds
         self._pump(0.3)
-        widget = report.canvas.get_tk_widget()
         cut = int(report.page.canvas.cget("height"))
-        offset = widget.winfo_rooty() - report.page.inner.winfo_rooty()
-        self.assertTrue(widget.spans)
-        self.assertGreater(cut, offset + 200, "the chart itself stays in view, cut between its rows")
-        for top, bottom in widget.spans:
+        offset = chart.winfo_rooty() - report.page.inner.winfo_rooty()
+        self.assertLess(cut, offset + chart.winfo_reqheight(), "the window is too short for the whole chart")
+        self.assertGreater(cut, offset + chart.spans[1][1], "the chart's first rows stay in view")
+        for top, bottom in chart.spans:
             with self.subTest(row=(top, bottom)):
                 self.assertFalse(offset + top < cut < offset + bottom, "a chart row is sliced by the scroll edge")
 
-    def test_the_report_chart_keeps_its_size_with_windows_text_scaling(self):
-        # app.py pins tk scaling to 1.0 on Windows; matplotlib's canvas used to rescale to that and shrink to 1px.
+    def test_the_report_chart_is_whole_and_inside_its_card_with_windows_text_scaling(self):
+        # The old matplotlib chart shrank to 1px when tk scaling was pinned on Windows; this one is drawn by Tk.
         self.root.geometry("1280x800")
         scaling = self.root.tk.call("tk", "scaling")
         self.root.tk.call("tk", "scaling", 1.0)
         try:
             for _ in range(16):
                 self.window.demo_tick()
-            with mock.patch("matplotlib.backends._backend_tk.sys.platform", "win32"):
-                self.window.show("report")
-                self._pump(0.3)
-                self.window.report._draw_chart()
-                self._pump(0.3)
-            canvas = self.window.report.canvas
-            self.assertEqual(canvas.figure.dpi, 100)
-            self.assertGreater(canvas.get_tk_widget().winfo_height(), 200, "the chart is drawn at full height")
+            self.window.show("report")
+            self._pump(0.3)
+            chart = self.window.report.chart
+            self.assertGreaterEqual(chart.winfo_height(), chart.spans[-1][1], "every row has room")
+            for box in chart.bar_boxes:
+                self.assertLessEqual(box[2], chart.winfo_width(), "a bar runs past the card")
         finally:
             self.root.tk.call("tk", "scaling", scaling)
 

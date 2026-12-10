@@ -11,6 +11,7 @@ matplotlib.use("Agg")  # before seaborn, which imports pyplot; the GUI embeds th
 
 import pandas as pd  # noqa: E402
 import seaborn as sns  # noqa: E402
+from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 
@@ -38,8 +39,11 @@ CHART_DPI = 150
 TEXT_COLOR = "#1F2328"
 MUTED_COLOR = "#6B6F76"
 # The saved chart is light whatever the window's preset, so it prints and pastes into documents cleanly.
-PRINT_INK = {"background": "#FFFFFF", "text": TEXT_COLOR, "muted": MUTED_COLOR, "grid": "#EEEEEE",
-             "spine": "#C9C9C9", "font": None}
+PAPER = "#FFFFFF"
+BASELINE_COLOR = "#C9C9C9"
+BAR_WIDTH = 0.42       # of a row: thin bars with air between them
+MARGIN = 0.03          # the left and right margins, as a fraction of the figure's width
+BARS_END = 0.94        # where the longest bar ends, leaving room for its number
 
 # A carrier said no and the order was rebooked with the next one (not a "Needs you" reason, so not in REASON_TEXT).
 CARRIER_DECLINED = "CARRIER_DECLINED"
@@ -350,78 +354,86 @@ def failure_counts(store: Store) -> list[dict]:
     return rows
 
 
+def outcome_rows(store: Store) -> list[tuple[str, int, int]]:
+    """Return the chart's rows as (problem, fixed, set aside), largest total first (failure_counts' order)."""
+    rows: dict[str, list[int]] = {}
+    for row in failure_counts(store):
+        rows.setdefault(row["problem"], [0, 0])[row["handled"] == SET_ASIDE] += row["count"]
+    return [(problem, fixed, set_aside) for problem, (fixed, set_aside) in rows.items()]
+
+
+def chart_message(store: Store) -> str:
+    """Return what the chart says when it has no rows to draw."""
+    return "Nothing went wrong today. Every order went through without a problem." if store.orders() \
+        else "No orders yet today."
+
+
 def _settings(settings: Settings | None) -> Settings:
     """Return the given settings, or the ones in data/reference/settings.json."""
     return settings if settings is not None else load_settings(SETTINGS_FILE)
 
 
-def _bar_label(fixed: int, set_aside: int) -> str:
-    """Write the label at a bar's end: the count when only one kind, '4 fixed · 1 set aside' when both."""
-    if fixed and set_aside:
-        return f"{fixed} fixed · {set_aside} set aside"
-    return str(fixed + set_aside)
+def build_chart_figure(store: Store, settings: Settings | None = None) -> Figure:
+    """Draw the outcomes chart (failure type x who handled it) as the Figure Save report writes.
 
-
-def build_chart_figure(store: Store, settings: Settings | None = None, ink: dict | None = None) -> Figure:
-    """Draw the outcomes chart (failure type × who handled it) as a Figure the report saves and the GUI embeds.
-
-    One stacked bar per failure type: the total in the set-aside color with the fixed count drawn over it from
-    zero, so each bar sits centred on its label and the set-aside part is what shows past the fixed part.
-    ink (theme.chart_ink) draws it in the window's colors and font; without it the chart is light, for printing.
+    The same picture the window draws (gui/chart.py), always on white so it prints and pastes cleanly: one thin
+    bar per failure type, the fixed part from the baseline and the set-aside part after a small gap, with the
+    total at the bar's end. No axis or gridlines: every bar carries its own number.
     """
-    ink = {**PRINT_INK, **(ink or {})}
-    text, muted = ink["text"], ink["muted"]
-    font = [ink["font"], "DejaVu Sans"] if ink["font"] else None  # DejaVu fills glyphs the font lacks, like →
-    fixed_color, set_aside_color = CHART_COLORS(_settings(settings).theme)
-    counts = pd.DataFrame(failure_counts(store), columns=["problem", "handled", "count"])
-    problems = counts["problem"].drop_duplicates().tolist()  # already sorted by total, largest first
-    height = max(3.2, 1.6 + 0.36 * len(problems))
-    figure = Figure(figsize=(9.5, height), dpi=CHART_DPI, facecolor=ink["background"])
-    ax = figure.add_subplot(facecolor=ink["background"])
-    figure.suptitle(CHART_TITLE, x=0.02, ha="left", fontsize=14, fontweight="bold", color=text,
-                    **({"fontfamily": font} if font else {}))
-
-    if not problems:
+    fixed_color, set_aside_color = CHART_COLORS(_settings(settings).theme, paper=True)
+    rows = outcome_rows(store)
+    figure = Figure(figsize=(9.5, max(2.6, 1.15 + 0.34 * len(rows))), dpi=CHART_DPI, facecolor=PAPER)
+    FigureCanvasAgg(figure)  # a canvas, so text can be measured before saving
+    ax = figure.add_subplot(facecolor=PAPER)
+    figure.suptitle(CHART_TITLE, x=MARGIN, y=1 - 0.2 / figure.get_figheight(), ha="left", va="top",
+                    fontsize=14, fontweight="bold", color=TEXT_COLOR)
+    if not rows:
         ax.set_axis_off()
-        message = ("Nothing went wrong today.\nEvery order went through without a problem." if store.orders()
-                   else "No orders yet today.")
-        ax.text(0.5, 0.5, message, ha="center", va="center", fontsize=12, color=muted, transform=ax.transAxes,
-                **({"fontfamily": font} if font else {}))
-        figure.subplots_adjust(top=0.85, bottom=0.05, left=0.05, right=0.95)
+        ax.text(0.5, 0.5, chart_message(store).replace(". ", ".\n"), ha="center", va="center", fontsize=12,
+                color=MUTED_COLOR, transform=ax.transAxes)
+        figure.subplots_adjust(top=0.8, bottom=0.05, left=0.05, right=0.95)
         return figure
 
-    bars = counts.pivot(index="problem", columns="handled", values="count").reindex(problems).fillna(0)
-    bars = bars.reindex(columns=[FIXED, SET_ASIDE], fill_value=0).astype(int)
+    bars = pd.DataFrame(rows, columns=["problem", FIXED, SET_ASIDE])
     bars["total"] = bars[FIXED] + bars[SET_ASIDE]
-    bars = bars.reset_index()
-    common = dict(data=bars, y="problem", order=problems, orient="h", ax=ax, width=0.6, errorbar=None,
-                  saturation=1, linewidth=0)  # exact theme colors; no white rim from the style around bars
+    problems = bars["problem"].tolist()
+    common = dict(data=bars, y="problem", order=problems, orient="h", ax=ax, width=BAR_WIDTH, errorbar=None,
+                  saturation=1, linewidth=0)  # exact theme colors; no rim around the bars
     with sns.axes_style("white"):
-        sns.barplot(x="total", color=set_aside_color, **common)
-        sns.barplot(x=FIXED, color=fixed_color, **common)
-    labels = [_bar_label(f, a) for f, a in zip(bars[FIXED], bars[SET_ASIDE])]
-    ax.bar_label(ax.containers[0], labels=labels, padding=4, fontsize=9, color=text)
+        sns.barplot(x="total", color=set_aside_color, **common)  # the whole bar in the set-aside color,
+        sns.barplot(x=FIXED, color=fixed_color, **common)        # then the fixed part over it from zero
+    for row, (_problem, fixed, set_aside) in enumerate(rows):
+        if fixed and set_aside:  # the paper's own color between the two parts, instead of an outline
+            ax.plot([fixed, fixed], [row - BAR_WIDTH / 2, row + BAR_WIDTH / 2], color=PAPER, linewidth=2,
+                    solid_capstyle="butt")
 
-    ax.set_xlabel("Orders", color=muted)
+    ax.set_xlabel("")
     ax.set_ylabel("")
-    ax.tick_params(axis="y", length=0, labelsize=10, labelcolor=text)
-    ax.tick_params(axis="x", labelsize=9, labelcolor=muted, color=ink["spine"])
-    ax.xaxis.get_major_locator().set_params(integer=True)
-    longest = max(len(label) for label in labels)
-    ax.set_xlim(0, max(1, int(bars["total"].max())) * (1.12 if longest <= 2 else 1.35))
-    for side in ("top", "right"):
+    ax.set_xticks([])
+    ax.set_xlim(0, max(1, int(bars["total"].max())))
+    ax.set_ylim(len(rows) - 0.5, -0.5)  # the baseline ends with the first and last rows
+    ax.tick_params(axis="y", length=0, labelsize=10, labelcolor=TEXT_COLOR)
+    for side in ("top", "right", "bottom"):
         ax.spines[side].set_visible(False)
-    for side in ("left", "bottom"):
-        ax.spines[side].set_color(ink["spine"])
-    ax.grid(axis="x", color=ink["grid"], linewidth=0.8)
-    ax.set_axisbelow(True)
+    ax.spines["left"].set_color(BASELINE_COLOR)
+    ax.spines["left"].set_linewidth(0.8)
+
+    ax.bar_label(ax.containers[0], labels=[f"{total:,}" for total in bars["total"]], padding=5, fontsize=10,
+                 color=TEXT_COLOR)  # one number at each bar's end: its total
+
+    # Names start at the left margin and the bars after the longest name; the legend sits level with the title.
+    width_in, height_in = figure.get_size_inches()
+    renderer = figure.canvas.get_renderer()
+    names_in = max(t.get_window_extent(renderer).width for t in ax.get_yticklabels()) / figure.dpi + 0.16
+    figure.subplots_adjust(left=MARGIN + names_in / width_in, right=BARS_END, top=1 - 0.75 / height_in,
+                           bottom=0.2 / height_in)
+    for tick in ax.get_yticklabels():
+        tick.set_horizontalalignment("left")
+    ax.tick_params(axis="y", pad=names_in * 72)
     handles = [Patch(color=fixed_color, label=FIXED), Patch(color=set_aside_color, label=SET_ASIDE)]
-    legend = ax.legend(handles=handles, loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2, frameon=False,
-                       fontsize=10, handlelength=1.2, borderaxespad=0.3, labelcolor=text)
-    if font:
-        for item in [*ax.get_xticklabels(), *ax.get_yticklabels(), *ax.texts, *legend.get_texts(), ax.xaxis.label]:
-            item.set_fontfamily(font)
-    figure.tight_layout()  # makes room for the suptitle and the legend above the bars
+    figure.legend(handles=handles, loc="upper right", bbox_to_anchor=(1 - MARGIN, 1 - 0.2 / height_in), ncol=2,
+                  frameon=False, fontsize=9, handlelength=0.9, handleheight=0.9, handletextpad=0.5,
+                  columnspacing=1.6, borderaxespad=0, borderpad=0.25, labelcolor=MUTED_COLOR)
     return figure
 
 
@@ -447,5 +459,5 @@ def build_report(store: Store, out_dir: Path, settings: Settings | None = None) 
     _write_csv(bookings_frame(store), out_dir / BOOKINGS_FILE)
     _write_csv(needs_you_frame(store), out_dir / NEEDS_YOU_FILE)
     _write_csv(fixes_frame(store), out_dir / FIXES_FILE)
-    build_chart_figure(store, settings).savefig(out_dir / CHART_FILE, dpi=CHART_DPI, facecolor="white")
+    build_chart_figure(store, settings).savefig(out_dir / CHART_FILE, dpi=CHART_DPI, facecolor=PAPER)
     return summary
