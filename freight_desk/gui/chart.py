@@ -58,6 +58,8 @@ class OutcomeChart(tk.Canvas):
         self._pitch = ROW
         self._hover: int | None = None
         self._legend_below = False
+        self._unseen = False  # rows arrived while the screen was hidden: grow them in when it shows
+        self.bind("<Map>", lambda _e: self._on_map(), add="+")
         self._fixed_color, self._aside_color = theme.CHART_COLORS(theme.active_name())
         self.bind("<Configure>", lambda _e: self._draw(), add="+")
         self.bind("<Motion>", self._on_motion, add="+")
@@ -72,10 +74,22 @@ class OutcomeChart(tk.Canvas):
         self._hover = None
         self._from = {name: self._shown.get(name, (0.0, 0.0)) for name, _f, _a in self.rows}
         self._shown = dict(self._from)
+        self._unseen = not self.winfo_viewable()
+        self._resize()
+        self._start()
+
+    def _start(self) -> None:
+        """Begin moving the bars from where they are to their real lengths."""
         self.cancel()
         self._started = time.monotonic()
-        self._resize()
         self._step()
+
+    def _on_map(self) -> None:
+        """Grow the bars from the baseline the first time their numbers are seen."""
+        if self._unseen:
+            self._unseen = False
+            self._from = {name: (0.0, 0.0) for name, _f, _a in self.rows}
+            self._start()
 
     def fit(self, available: int) -> None:
         """Tighten the rows (down to ROW_MIN) so the whole chart fits in this many pixels when it can."""
