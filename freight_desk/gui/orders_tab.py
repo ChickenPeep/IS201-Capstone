@@ -14,6 +14,10 @@ from freight_desk.gui.desk import EDIT_ACTIONS
 from freight_desk.models import CANCELLED, DROPPED, HELD, NEEDS_YOU
 from freight_desk.gui.scale import px
 
+# The All-orders chips: every status filter, then "By people" (orders a person worked on, latest first),
+# second so someone who just fixed something by hand finds it in one click.
+PEOPLE = "people"
+FILTERS = (fmt.STATUS_FILTERS[0], ("By people", PEOPLE), *fmt.STATUS_FILTERS[1:])
 UNDO_CLOSED = (DROPPED, CANCELLED)  # a dropped or cancelled order is closed: its fixes can't be undone
 
 log = logging.getLogger(__name__)
@@ -59,7 +63,7 @@ class OrdersView(tk.Frame):
             self.search.bind(key, lambda _e, s=step: (self.list.move(s), "break")[1])
         self.search.bind("<Return>", lambda _e: (self.list.move(0) if self.list.orders else None, "break")[1])
         self.search.bind("<Escape>", lambda _e: self.search_var.set(""))
-        self.chips = chrome.Chips(tools, [name for name, _status in fmt.STATUS_FILTERS], self._pick_filter)
+        self.chips = chrome.Chips(tools, [name for name, _status in FILTERS], self._pick_filter)
         self.chips_below: bool | None = None  # chips beside the search box, or under it when they don't fit
         self._place_chips()
         tools.bind("<Configure>", lambda _e: self._place_chips(), add="+")
@@ -118,8 +122,8 @@ class OrdersView(tk.Frame):
         self.list.yview_moveto(0)
 
     def _pick_filter(self, index: int) -> None:
-        """Filter the list to one status (or all)."""
-        self.status_filter = fmt.STATUS_FILTERS[index][1]
+        """Filter the list to one status, to the orders people worked on, or show all."""
+        self.status_filter = FILTERS[index][1]
         self.refresh()
         self.list.yview_moveto(0)
 
@@ -127,19 +131,26 @@ class OrdersView(tk.Frame):
         """Redraw the list from the store and the detail when the selected order has changed."""
         desk = self.window.desk
         matching = desk.search_orders(self.search_var.get())
+        touched = desk.decisions_by_order()
         by_status = Counter(o.status for o in matching)
-        self.chips.set_counts([len(matching) if status is None else by_status.get(status, 0)
-                               for _name, status in fmt.STATUS_FILTERS])
-        shown = [o for o in matching if self.status_filter is None or o.status == self.status_filter]
-        shown.sort(key=lambda o: (o.due_date is None, o.due_date, o.order_id))
-        self.count_label.configure(text=f"{len(shown):,} shown · soonest due first" if shown else "")
+        by_status[PEOPLE] = sum(o.order_id in touched for o in matching)
+        self.chips.set_counts([len(matching) if status is None else by_status.get(status, 0) for _name, status in FILTERS])
+        if self.status_filter == PEOPLE:  # the order just worked on comes first, so a mistake is easy to find again
+            shown = [o for o in matching if o.order_id in touched]
+            shown.sort(key=lambda o: (touched[o.order_id][-1]["at"], touched[o.order_id][-1]["id"]), reverse=True)
+            order_words = "latest change first"
+        else:
+            shown = [o for o in matching if self.status_filter is None or o.status == self.status_filter]
+            shown.sort(key=lambda o: (o.due_date is None, o.due_date, o.order_id))
+            order_words = "soonest due first"
+        self.count_label.configure(text=f"{len(shown):,} shown · {order_words}" if shown else "")
         term = self.search_var.get().strip().lower()
         by_name = {c.carrier_id for c in desk.ref.carriers if term and term in c.name.lower()}
         notes = {o.order_id: desk.carrier_name(o.carrier_id) for o in shown if o.carrier_id in by_name}
         if len(set(notes.values())) <= 1 and len(notes) == len(shown):
             notes = {}  # every row has the same carrier: the search box already says which
         self._place_chips()  # the counts may have widened the chips
-        people = {order_id: rows[-1]["who"] for order_id, rows in desk.decisions_by_order().items()}
+        people = {order_id: rows[-1]["who"] for order_id, rows in touched.items()}
         self.list.set_orders(shown, desk.clock.today, self.selected, notes, desk.edited_ids(), people)  # one repaint; a hidden order is unselected
         self.selected = self.list.selected  # so the detail never shows an order the list no longer does
         self._render_detail()

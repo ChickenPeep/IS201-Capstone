@@ -184,6 +184,24 @@ class WindowSmokeTests(unittest.TestCase):
         self.desk.act(po, {"action": "hold"})
         self.assertEqual(fmt.status_pill("HELD", True), ("On hold", "held"), "only a booked order reads Fixed")
 
+    def test_by_people_finds_the_orders_a_person_worked_on_latest_first(self):
+        from freight_desk.gui import orders_tab
+        first, second = self._queue_one("9900077"), self._queue_one("9900078")
+        for _ in range(3):
+            self.window.demo_tick()
+        self.desk.act(first, {"action": "hold"})
+        self.desk.act(second, {"action": "hold"})
+        self.window.show("orders")
+        orders = self.window.orders
+        index = [name for name, _ in orders_tab.FILTERS].index("By people")
+        self.assertEqual(index, 1, "right after All, one click away")
+        orders.chips.select(index)
+        orders._pick_filter(index)
+        self._pump()
+        self.assertEqual([o.order_id for o in orders.list.orders], [second, first], "the latest change comes first")
+        self.assertEqual(orders.chips.counts[index], 2)
+        self.assertIn("latest change first", orders.count_label.cget("text"))
+
     def test_the_change_log_marks_an_undone_fix(self):
         self.desk.engine.ingest([make_order(po_number="9900500", ship_date=date(2026, 7, 30), due_date=None)])
         self.desk.engine.tick()
