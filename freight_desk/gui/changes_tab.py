@@ -1,10 +1,13 @@
 """The Change log screen: every change to every order in one list, newest first, with who made it and what changed."""
 from __future__ import annotations
 
+import bisect
 import tkinter as tk
 
 from freight_desk.gui import actor, chrome, parts, theme, widgets, wording
 from freight_desk.gui import format as fmt
+from freight_desk.gui.drawing import keep_together
+from freight_desk.gui.order_list import draw_pill
 from freight_desk.gui.parts import SPACE, label
 from freight_desk.gui.scale import px
 
@@ -36,6 +39,145 @@ def keep(row: dict, filter_index: int) -> bool:
     return filter_index == 0 or row["auto"] == (filter_index == 1)
 
 
+class ChangeList(tk.Canvas, parts.ScrollTarget):
+    """Every change drawn on one canvas: time, who mark, order, what changed and why. Click a row to open its order.
+
+    The log can hold hundreds of changes. Building a dozen Tk widgets per row (and rebuilding them all on each new
+    change) left Windows drawing blank or overlapping rows while it caught up. Canvas items are far cheaper: the
+    rows are text and shapes on one surface, redrawn only when the rows or the width change."""
+
+    PAD_X = px(16)   # the row's text inset from the card's edge
+    PAD_Y = px(12)   # space above and below a row's contents
+    GAP = px(2)      # between the lines inside a row
+    LINE = px(24)    # the time and who column's line height
+
+    def __init__(self, parent: tk.Misc, on_open) -> None:
+        """Build the empty list; on_open(order_id) runs when a row is clicked."""
+        c = parts.colors()
+        super().__init__(parent, background=c["surface"], highlightthickness=0, borderwidth=0, width=1, height=1,
+                         cursor=widgets.hand_cursor(parent))
+        self.on_open = on_open
+        self.rows: list[dict] = []
+        self.schools: dict[str, str] = {}
+        self.boxes: list[tuple[int, int]] = []  # each row's (top, bottom) in canvas coordinates
+        self._drawn_width = 0
+        self._hover: int | None = None
+        self._resize_job = None
+        self.bind("<Configure>", self._on_resize)
+        self.bind("<Motion>", lambda e: self._set_hover(self._row_at(e.y)))
+        self.bind("<Leave>", lambda _e: self._set_hover(None))
+        self.bind("<ButtonRelease-1>", self._on_click)
+        self.bind("<Destroy>", lambda _e: self._cancel_resize(), add="+")
+
+    def set_rows(self, rows: list[dict], schools: dict[str, str]) -> None:
+        """Show these rows (newest first) in one repaint."""
+        self.rows, self.schools = list(rows), dict(schools)
+        self.redraw()
+
+    def scroll(self, units: int) -> None:
+        """Scroll by mouse-wheel steps, when the rows overflow."""
+        if self.boxes and self.boxes[-1][1] > self.winfo_height():
+            self.yview_scroll(units, "units")
+
+    def _on_resize(self, event) -> None:
+        """Re-lay the rows when the width changes, once the drag pauses (wrapping depends on the width)."""
+        if event.width == self._drawn_width:
+            return
+        self._cancel_resize()
+        self._resize_job = self.after(60, self.redraw)
+
+    def _cancel_resize(self) -> None:
+        if self._resize_job is not None:
+            self.after_cancel(self._resize_job)
+            self._resize_job = None
+
+    def redraw(self) -> None:
+        """Draw every row at the canvas's current width."""
+        self._resize_job = None
+        c = parts.colors()
+        self.delete("all")
+        self.boxes, self._hover = [], None
+        width = max(self.winfo_width(), 1)
+        self._drawn_width = self.winfo_width()
+        if not self.rows:
+            self.create_text(self.PAD_X, self.PAD_X, text=EMPTY, anchor="nw", font=theme.font("body"),
+                             fill=parts.readable(c["muted_text"], c["surface"]), width=max(width - 2 * self.PAD_X, 40))
+            self.configure(scrollregion=(0, 0, width, 1))
+            return
+        caption, body = theme.font("caption"), theme.font("body")
+        bold_caption, bold_body = widgets.bold("caption"), (body[0], body[1], "bold")
+        time_w = widgets.measure(self, caption, "12:00 PM") + SPACE
+        who_w = max(widgets.measure(self, bold_caption, r["who"]) for r in self.rows) + px(actor.SIZE) + px(8) + 2 * SPACE
+        open_w = widgets.measure(self, bold_caption, OPEN)
+        muted = parts.readable(c["muted_text"], c["surface"])
+        accent = parts.readable(c["accent"], c["surface"])
+        left, right = self.PAD_X, width - self.PAD_X
+        text_x = left + time_w + who_w
+        top = 0
+        for index, row in enumerate(self.rows):
+            tag = f"row{index}"
+            y = top + self.PAD_Y
+            self.create_rectangle(px(4), top, width - px(4), top + 1, fill=c["surface"], outline="",
+                                  tags=(tag, f"bg{index}"))  # the hover ground, sized once the row's height is known
+            middle = y + self.LINE / 2
+            self.create_text(left, middle, text=fmt.clock_text(row["at"]), anchor="w", font=caption, fill=muted,
+                             tags=tag)
+            mark = actor.draw(self, left + time_w + px(actor.SIZE) / 2, middle, row["who"], row["auto"], tag)
+            self.create_text(left + time_w + mark + px(8), middle, text=row["who"], anchor="w", font=bold_caption,
+                             fill=muted if row["auto"] else c["text"], tags=tag)
+            self.create_text(right, y + self.GAP, text=OPEN, anchor="ne", font=bold_caption, fill=accent, tags=tag)
+            text_right = right - open_w - px(16)
+            if row["undone"]:
+                pill = draw_pill(self, text_right, middle, "Undone", "cancelled", c["surface"], tag)
+                text_right -= pill + px(16)
+            wrap = max(px(80), text_right - text_x)
+            y += self.GAP
+            po = self.create_text(text_x, y, text=fmt.po_label(row["order_id"]), anchor="nw", font=bold_caption,
+                                  fill=accent, tags=tag)
+            school = self.schools.get(row["order_id"])
+            if school:
+                x = self.bbox(po)[2]
+                self.create_text(x, y, text=f"{fmt.DOT}{school}", anchor="nw", font=caption, fill=muted, tags=tag)
+            y += widgets.linespace(self, caption) + self.GAP
+            what = self.create_text(text_x, y, text=keep_together(row["what"]), anchor="nw", font=bold_body,
+                                    fill=c["text"], width=wrap, tags=tag)
+            y = self.bbox(what)[3]
+            if row["note"]:
+                note = self.create_text(text_x, y + self.GAP, text=keep_together(f"Why: {row['note']}"), anchor="nw",
+                                        font=caption, fill=muted, width=wrap, tags=tag)
+                y = self.bbox(note)[3]
+            bottom = max(y, top + self.PAD_Y + self.LINE) + self.PAD_Y
+            self.coords(f"bg{index}", px(4), top, width - px(4), bottom)
+            if index:
+                self.create_line(left, top, right, top, fill=c["border"], tags=tag)
+            self.boxes.append((top, bottom))
+            top = bottom
+        self.configure(scrollregion=(0, 0, width, top), yscrollincrement=px(24))
+
+    def _row_at(self, y: int) -> int | None:
+        """Return the row under a window y position, or None."""
+        cy = self.canvasy(y)
+        index = bisect.bisect_right([top for top, _ in self.boxes], cy) - 1
+        return index if 0 <= index < len(self.boxes) and cy < self.boxes[index][1] else None
+
+    def _set_hover(self, index: int | None) -> None:
+        """Tint the row under the pointer, like a link."""
+        if index == self._hover:
+            return
+        c = parts.colors()
+        if self._hover is not None:
+            self.itemconfigure(f"bg{self._hover}", fill=c["surface"])
+        self._hover = index
+        if index is not None:
+            self.itemconfigure(f"bg{index}", fill=c["hover"])
+
+    def _on_click(self, event) -> None:
+        """Open the clicked row's order."""
+        index = self._row_at(event.y)
+        if index is not None:
+            self.on_open(self.rows[index]["order_id"])
+
+
 class ChangesView(tk.Frame):
     """A read-only log: who changed which order, what it was before and after, and when. Click a row to open it."""
 
@@ -47,7 +189,6 @@ class ChangesView(tk.Frame):
         self.filter = 0
         self._sig = None
         self.rows: list[dict] = []    # the rows shown, in order
-        self.row_frames: list[tk.Frame] = []
 
         head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
         head.pack(fill="x", pady=(0, px(16)))
@@ -62,15 +203,18 @@ class ChangesView(tk.Frame):
 
         card = widgets.Card(self, padding=px(8))
         card.pack(fill="both", expand=True)
-        self.page = parts.ScrollFrame(card.body, edges=True)
-        self.page.pack(fill="both", expand=True)
+        self.list = ChangeList(card.body, self.open)
+        bar = parts.ThinBar(card.body, self.list.yview)
+        self.list.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y", padx=(SPACE // 2, 0))
+        self.list.pack(side="left", fill="both", expand=True)
 
     def _pick_filter(self, index: int) -> None:
         """Show all changes, only the tool's, or only people's."""
         self.filter = index
         self._sig = None
         self.refresh()
-        self.page.to_top()
+        self.list.yview_moveto(0)
 
     def refresh(self) -> None:
         """Redraw the list when a change was added or undone since the last time."""
@@ -84,81 +228,9 @@ class ChangesView(tk.Frame):
         self.chips.set_counts([len(all_rows), auto, len(all_rows) - auto])
         self.rows = [r for r in all_rows if keep(r, self.filter)]
         self.count_label.configure(text=f"{len(self.rows):,} shown · newest first" if self.rows else "")
-        self._draw()
-
-    def _draw(self) -> None:
-        """Rebuild the rows: time, a who pill, the order, and what changed (before → after)."""
-        for child in self.page.inner.winfo_children():
-            child.destroy()
-        self.row_frames = []
-        if not self.rows:
-            label(self.page.inner, EMPTY, tone="muted", wrap=True).pack(fill="x", padx=px(16), pady=px(16))
-            return
-        orders = {o.order_id: o for o in self.window.desk.store.orders()}
-        time_width = widgets.measure(self, theme.font("caption"), "12:00 PM") + SPACE
-        who_width = max(widgets.measure(self, widgets.bold("caption"), r["who"]) for r in self.rows)
-        who_width += px(actor.SIZE) + px(8) + 2 * SPACE
-        cursor = widgets.hand_cursor(self)
-        for index, row in enumerate(self.rows):
-            if index:
-                parts.rule(self.page.inner).pack(fill="x", padx=px(16))
-            box = parts.frame(self.page.inner)  # the row's hover ground: it lights up so the row reads as a link
-            box.pack(fill="x", padx=px(4))
-            line = parts.frame(box)
-            line.pack(fill="x", padx=px(12), pady=px(12))
-            slot = parts.frame(line, width=time_width, height=px(24))
-            slot.pack_propagate(False)
-            slot.pack(side="left", anchor="n")
-            label(slot, fmt.clock_text(row["at"]), kind="caption", tone="muted").pack(side="left")
-            who = parts.frame(line, width=who_width, height=px(24))
-            who.pack_propagate(False)
-            who.pack(side="left", anchor="n")
-            actor.Mark(who, row["who"], row["auto"]).pack(side="left")
-            label(who, row["who"], kind="caption", bold=True, tone="muted" if row["auto"] else "text").pack(
-                side="left", padx=(px(8), 0))
-            label(line, OPEN, kind="caption", bold=True, tone="accent").pack(side="right", anchor="n",
-                                                                           padx=(px(16), 0), pady=(px(2), 0))
-            if row["undone"]:
-                widgets.Pill(line, "Undone", "cancelled").pack(side="right", anchor="n", padx=(px(16), 0))
-            text = parts.frame(line)
-            text.pack(side="left", fill="x", expand=True)
-            order = orders.get(row["order_id"])
-            head = parts.frame(text)
-            head.pack(fill="x", pady=(px(2), 0))
-            label(head, fmt.po_label(row["order_id"]), kind="caption", bold=True, tone="accent").pack(side="left")
-            if order is not None and order.school_name:
-                label(head, f"{fmt.DOT}{order.school_name}", kind="caption", tone="muted").pack(side="left")
-            label(text, row["what"], bold=True, wrap=True).pack(fill="x", pady=(px(2), 0))
-            if row["note"]:
-                label(text, f"Why: {row['note']}", kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(px(2), 0))
-            parts.bind_tree(box, "<ButtonRelease-1>", lambda _e, o=row["order_id"]: self.open(o))
-            parts.bind_tree(box, "<Enter>", lambda _e, b=box: self._hover(b))
-            parts.bind_tree(box, "<Leave>", lambda _e, b=box: self.after_idle(self._hover, b))
-            stack = [box]
-            while stack:  # the pointing hand anywhere on the row, so it reads as something to click
-                widget = stack.pop()
-                widget.configure(cursor=cursor)
-                stack.extend(widget.winfo_children())
-            box.line = line
-            self.row_frames.append(line)
-
-    def _hover(self, box: tk.Frame) -> None:
-        """Tint a row while the pointer is over it (and clear it when the pointer leaves), like a link."""
-        if not box.winfo_exists():
-            return
-        under = self.winfo_containing(*self.winfo_pointerxy())
-        inside = under is not None and str(under).startswith(str(box))
-        if getattr(box, "lit", False) == inside:
-            return
-        c = parts.colors()
-        ground = c["hover"] if inside else c["surface"]
-        box.lit = inside
-        stack = [box]
-        while stack:  # repaint the row's frames, labels and marks on the new ground (pills keep their own)
-            widget = stack.pop()
-            if isinstance(widget, (tk.Frame, tk.Label, actor.Mark)):
-                widget.configure(background=ground)
-            stack.extend(widget.winfo_children())
+        wanted = {r["order_id"] for r in self.rows}
+        schools = {o.order_id: o.school_name for o in desk.store.orders() if o.order_id in wanted and o.school_name}
+        self.list.set_rows(self.rows, schools)
 
     def open(self, order_id: str) -> None:
         """Open one order on All orders, showing its facts and full timeline."""
@@ -169,4 +241,4 @@ class ChangesView(tk.Frame):
         self.filter = 0
         self.chips.select(0)
         self._sig = None
-        self.page.to_top()
+        self.list.yview_moveto(0)

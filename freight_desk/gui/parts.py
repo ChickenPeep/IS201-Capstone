@@ -287,42 +287,6 @@ def clean_cut(container: tk.Misc, limit: int, minimum: int = px(48)) -> int:
     return int(cut) if cut >= minimum else int(limit)
 
 
-def wheel_steps(delta: int, num: int | None, system: str) -> int:
-    """Turn one wheel event into scroll steps (positive scrolls down).
-
-    Windows and X11 report 120 per notch (a precision touchpad sends smaller pieces), so the delta is divided
-    by 120, at least one step and keeping its direction. Only a Mac (aqua) sends small raw deltas to use as they are."""
-    if num in (4, 5):  # X11 sends buttons instead of a delta
-        delta = 120 if num == 4 else -120
-    if not delta:
-        return 0
-    if system == "aqua" and abs(delta) < 120:
-        return -delta
-    steps = -round(delta / 120)
-    return steps or (-1 if delta > 0 else 1)
-
-
-def route_mousewheel(root: tk.Misc) -> None:
-    """Send mouse-wheel scrolling to the scrolling area under the pointer, wherever inside it the pointer is."""
-    system = root.tk.call("tk", "windowingsystem")
-
-    def scroll(event) -> None:
-        target = root.winfo_containing(event.x_root, event.y_root)
-        while target is not None and not isinstance(target, (ScrollFrame, ScrollTarget)):
-            target = target.master
-        if target is None:
-            return
-        steps = wheel_steps(event.delta, getattr(event, "num", None), system)
-        if steps:
-            target.scroll(int(steps))
-
-    for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-        try:
-            root.bind_all(sequence, scroll, add="+")
-        except tk.TclError:
-            pass
-
-
 class ScrollTarget:
     """Mixin for widgets that scroll themselves (like the order list canvas) so the wheel router finds them."""
 
@@ -388,3 +352,7 @@ def animate_height(wrapper: tk.Frame, start: int, end: int, done=None, ms: int =
             done()
 
     step(0)
+
+
+# The wheel routing lives in wheel.py (it needs ScrollFrame and ScrollTarget, defined above).
+from freight_desk.gui.wheel import route_mousewheel, scroll_target_for, wheel_steps  # noqa: E402,F401

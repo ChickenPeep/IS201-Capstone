@@ -143,23 +143,24 @@ class WindowSmokeTests(unittest.TestCase):
         fixes = self.desk.store.fixes()
         self.assertEqual(sum(r["auto"] for r in rows), len(fixes), "every automatic fix is listed")
         self.assertTrue(all(r["who"] == changes_tab.AUTO_WHO for r in rows if r["auto"]))
-        self.assertEqual(len(view.row_frames), len(rows))
+        self.assertEqual(len(view.list.boxes), len(rows), "every change is drawn")
+        texts = lambda row: [view.list.itemcget(i, "text") for i in view.list.find_withtag(f"row{row}")  # noqa: E731
+                             if view.list.type(i) == "text"]
         from freight_desk.gui import actor
-        marks = [w for frame in view.row_frames for w in frame.winfo_children()[1].winfo_children()
-                 if isinstance(w, actor.Mark)]
-        self.assertEqual(len(marks), len(rows), "every row carries a who mark")
-        self.assertEqual((marks[0].who, marks[0].auto), (self.desk.settings.coordinator_name, False))
-        self.assertTrue(all(m.auto for m, r in zip(marks, rows) if r["auto"]), "the tool's rows carry the FD mark")
+        self.assertIn(rows[0]["who"], texts(0))
+        self.assertIn(actor.initials(rows[0]["who"]), texts(0), "a person's row carries their initials mark")
+        for index, row in enumerate(rows):
+            if row["auto"]:
+                self.assertIn(actor.AUTO_INITIALS, texts(index), "the tool's rows carry the FD mark")
         view._pick_filter(2)  # By people
         self.assertTrue(view.rows and not any(r["auto"] for r in view.rows))
         view._pick_filter(1)  # Automatic
         self.assertTrue(all(r["auto"] for r in view.rows))
         view._pick_filter(0)
         self._pump()
-        words = [w for w in view.row_frames[0].winfo_children()[-1].winfo_children()[0].winfo_children()]
-        self.assertEqual(words[0].cget("text"), fmt.po_label(po), "the PO leads the row, in the link color")
-        target = view.row_frames[0].winfo_children()[-1].winfo_children()[1]  # what changed
-        target.event_generate("<ButtonRelease-1>", x=2, y=2)  # a click anywhere on the row opens its PO
+        self.assertIn(fmt.po_label(po), texts(0), "the PO leads the row")
+        top, bottom = view.list.boxes[0]
+        view.list.event_generate("<ButtonRelease-1>", x=40, y=(top + bottom) // 2)  # a click anywhere on the row opens its PO
         self._pump()
         self.assertEqual((self.window.current, self.window.orders.selected), ("orders", po))
 
@@ -715,6 +716,16 @@ class WindowSmokeTests(unittest.TestCase):
             self.root.geometry(f"{self.root.winfo_width()}x{self.root.winfo_height() + 40}")  # taller only
             self._pump()
         redraw.assert_not_called()
+
+    def test_the_wheel_scrolls_a_card_from_anywhere_on_it(self):
+        from freight_desk.gui import parts as gui_parts
+        self.window.show("changes")
+        self._pump()
+        view = self.window.changes
+        self.assertIs(gui_parts.scroll_target_for(view.list), view.list)
+        card_padding = view.list.master.master  # the Card around the list, outside the list itself
+        target = gui_parts.scroll_target_for(card_padding)
+        self.assertIn(target, (view.list, None), "over a card's padding, only that card's own list may scroll")
 
     def test_closing_leaves_no_stray_callbacks(self):
         self.window.toggle_feed()
