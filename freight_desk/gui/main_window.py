@@ -1,4 +1,4 @@
-"""The Freight Desk window: sidebar, top bar, status line, the three screens, and the timers that keep orders moving."""
+"""The Freight Desk window: sidebar, top bar, status line, the four screens, and the timers that keep orders moving."""
 from __future__ import annotations
 
 import logging
@@ -8,6 +8,7 @@ from tkinter import filedialog
 
 from freight_desk.gui import chrome, dialogs, parts, widgets, wording
 from freight_desk.gui import format as fmt
+from freight_desk.gui.changes_tab import ChangesView
 from freight_desk.gui.desk import Desk
 from freight_desk.gui.orders_tab import OrdersView
 from freight_desk.gui.parts import SPACE, label
@@ -19,7 +20,7 @@ FEED_MS = 1500          # one demo-feed step every 1.5 real seconds
 SIDEBAR_WIDTH = px(232)
 MAX_CONTENT = px(1240)      # the content column never grows wider than this, so lines stay readable
 GUTTER = px(24)
-VIEWS = (("queue", "Needs you"), ("orders", "All orders"), ("report", "Report"))
+VIEWS = (("queue", "Needs you"), ("orders", "All orders"), ("changes", "Change log"), ("report", "Report"))
 
 log = logging.getLogger(__name__)
 
@@ -60,10 +61,11 @@ class MainWindow:
         self.stack = parts.frame(self.column)
         self.stack.pack(fill="both", expand=True, pady=(0, px(24)))
         self.views = {"queue": QueueView(self.stack, self), "orders": OrdersView(self.stack, self),
-                      "report": ReportView(self.stack, self)}
+                      "changes": ChangesView(self.stack, self), "report": ReportView(self.stack, self)}
         for view in self.views.values():
             view.place(x=0, y=0, relwidth=1, relheight=1)
         self.queue, self.orders, self.report = self.views["queue"], self.views["orders"], self.views["report"]
+        self.changes = self.views["changes"]
         self._bind_keys()
         if desk.day_errors:
             self.banner.show("Some of this day's files couldn't be read", desk.day_errors)
@@ -77,7 +79,7 @@ class MainWindow:
         return f"⌘{key}" if self.mac else f"Ctrl+{key}"
 
     def _build_sidebar(self) -> None:
-        """Build the left sidebar: the name, the three screens (Needs you with its count), and the day."""
+        """Build the left sidebar: the name, the four screens (Needs you with its count), and the day."""
         c = parts.colors()
         side = parts.frame(self.root, ground=c["surface"], width=SIDEBAR_WIDTH)
         side.pack(side="left", fill="y")
@@ -322,6 +324,7 @@ class MainWindow:
             self.banner.show("Some of this day's files couldn't be read", errors)
         self.queue.reset()
         self.orders.reset()
+        self.changes.reset()
         self.report.reset()
         self.toast.show(f"Started {fmt.day_name_text(name)}. The last day is saved in output/archive.", "ok")
         self.show("queue")
@@ -329,7 +332,7 @@ class MainWindow:
     # ---------------------------------------------------------------- keyboard
 
     def _bind_keys(self) -> None:
-        """Bind ↑/↓, Enter, 1–9, ⌘F / Ctrl+F and ⌘1–3 / Ctrl+1–3 on the window."""
+        """Bind ↑/↓, Enter, 1–9, ⌘F / Ctrl+F and ⌘1–4 / Ctrl+1–4 on the window."""
         root = self.root
         root.bind("<Up>", lambda e: self._arrow(e, -1))
         root.bind("<Down>", lambda e: self._arrow(e, 1))

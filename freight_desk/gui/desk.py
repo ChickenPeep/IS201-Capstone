@@ -21,6 +21,9 @@ from freight_desk.report import ReportSummary, build_report
 from freight_desk.settings import Settings, load_settings
 from freight_desk.store import Store
 
+EDIT_ACTIONS = ("edit_field", "accept_suggestion", "undo_fix")  # a person changed the order's data by hand
+
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 log = logging.getLogger(__name__)
@@ -216,6 +219,17 @@ class Desk:
         if carriers:
             found.update((o.order_id, o) for o in self.store.orders() if o.carrier_id in carriers)
         return sorted(found.values(), key=lambda o: o.order_id)
+
+    def edited_ids(self) -> set[str]:
+        """Return the orders a person changed by hand (edited a field, used a suggestion or undid a fix)."""
+        return {d["order_id"] for d in self.store.decisions() if d["action"] in EDIT_ACTIONS}
+
+    def decisions_by_order(self) -> dict[str, list[dict]]:
+        """Return each order a person acted on → its decisions, oldest first (for who-did-it marks)."""
+        found: dict[str, list[dict]] = {}
+        for decision in self.store.decisions():
+            found.setdefault(decision["order_id"], []).append(decision)
+        return found
 
     def counts(self) -> dict:
         """Count the day for the status line: orders (dropped copies aside), handled on their own, needing you."""
