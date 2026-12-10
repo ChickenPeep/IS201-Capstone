@@ -123,14 +123,15 @@ class Desk:
         """
         if self.complete:
             return None
-        if self._started:
-            self.clock.advance(self.settings.tick_minutes)
-        self._started = True
-        arrived = self.feed.due(self.clock.now())
-        if arrived:
-            self.engine.ingest(arrived)
-        counts = self.engine.tick()
-        self.store.set_meta("clock", self.clock.now().isoformat())
+        with self.store.batch():  # one commit for the whole step
+            if self._started:
+                self.clock.advance(self.settings.tick_minutes)
+            self._started = True
+            arrived = self.feed.due(self.clock.now())
+            if arrived:
+                self.engine.ingest(arrived)
+            counts = self.engine.tick()
+            self.store.set_meta("clock", self.clock.now().isoformat())
         return counts
 
     def start_new_day(self, name: str) -> list[str]:
@@ -233,13 +234,12 @@ class Desk:
 
     def counts(self) -> dict:
         """Count the day for the status line: orders (dropped copies aside), handled on their own, needing you."""
-        orders = self.store.orders()
         touched = {d["order_id"] for d in self.store.decisions()}
-        live = [o for o in orders if o.status != DROPPED]
+        live = [(order_id, status) for order_id, status in self.store.statuses() if status != DROPPED]
         return {
             "total": len(live),
-            "handled": sum(1 for o in live if o.status == BOOKED and o.order_id not in touched),
-            "need_you": sum(1 for o in live if o.status == NEEDS_YOU),
+            "handled": sum(1 for order_id, status in live if status == BOOKED and order_id not in touched),
+            "need_you": sum(1 for _order_id, status in live if status == NEEDS_YOU),
         }
 
     def carrier_name(self, carrier_id: str | None) -> str | None:

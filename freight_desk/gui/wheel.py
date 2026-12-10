@@ -3,9 +3,6 @@ from __future__ import annotations
 
 import tkinter as tk
 
-from freight_desk.gui import widgets
-from freight_desk.gui.parts import ScrollFrame, ScrollTarget
-
 
 def wheel_steps(delta: int, num: int | None, system: str) -> int:
     """Turn one wheel event into scroll steps (positive scrolls down).
@@ -23,8 +20,14 @@ def wheel_steps(delta: int, num: int | None, system: str) -> int:
 
 
 def _can_scroll(widget: tk.Misc) -> bool:
-    """Return True for a mapped scrolling area whose contents overflow it."""
+    """Return True for a scrolling area in view (not a screen stacked behind) whose contents overflow it."""
+    from freight_desk.gui.parts import ScrollFrame
+
     if not widget.winfo_ismapped():
+        return False
+    x, y = widget.winfo_rootx() + widget.winfo_width() // 2, widget.winfo_rooty() + widget.winfo_height() // 2
+    front = widget.winfo_containing(x, y)
+    if front is None or not str(front).startswith(str(widget)):
         return False
     if isinstance(widget, ScrollFrame):
         return widget._bar_shown
@@ -40,6 +43,9 @@ def scroll_target_for(widget: tk.Misc | None):
 
     The area the pointer is inside wins. Over a card's padding or its pinned buttons (outside the card's
     scrolling part) it is the nearest area that overflows inside the same card, so the wheel works anywhere on it."""
+    from freight_desk.gui import widgets
+    from freight_desk.gui.parts import ScrollFrame, ScrollTarget  # here, not at the top: parts imports this module
+
     target = widget
     while target is not None and not isinstance(target, (ScrollFrame, ScrollTarget)):
         target = target.master

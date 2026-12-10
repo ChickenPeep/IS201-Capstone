@@ -686,16 +686,17 @@ class WindowSmokeTests(unittest.TestCase):
         first_shape = lambda row: order_list.type(order_list.find_withtag(f"row{row}")[0])  # noqa: E731
         self.assertEqual([first_shape(row) for row in (1, 2, 3)], ["line", "polygon", "line"])
 
-    def test_only_the_screen_in_front_takes_part_in_a_resize(self):
+    def test_hidden_screens_keep_their_size_through_a_resize_and_switching_is_instant(self):
         self.window.show("orders")
         self._pump()
-        self.assertTrue(self.window.orders.winfo_ismapped())
-        self.assertFalse(self.window.queue.winfo_ismapped())
-        self.assertFalse(self.window.report.winfo_ismapped())
+        queue_size = (self.window.queue.winfo_width(), self.window.queue.winfo_height())
+        self.root.geometry(f"{self.root.winfo_width() + 60}x{self.root.winfo_height() + 40}")
+        self._pump()
+        self.assertEqual((self.window.queue.winfo_width(), self.window.queue.winfo_height()), queue_size,
+                         "a hidden screen is not laid out again while the window is resized")
         self.window.show("queue")
         self._pump()
-        self.assertTrue(self.window.queue.winfo_ismapped())
-        self.assertFalse(self.window.orders.winfo_ismapped())
+        self.assertEqual(self.window.queue.winfo_width(), self.window.stack.winfo_width(), "shown, it fills the area")
 
     def test_the_order_list_draws_only_the_rows_near_the_view_and_the_rest_as_they_scroll_in(self):
         for _ in range(30):

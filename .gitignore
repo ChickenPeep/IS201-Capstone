@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 .DS_Store
 freight_desk.db
+freight_desk.db-wal
+freight_desk.db-shm
 output/
 data/inbox/*
 !data/inbox/.gitkeep
