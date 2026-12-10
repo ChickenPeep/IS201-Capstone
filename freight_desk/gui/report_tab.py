@@ -19,6 +19,20 @@ CHART_EVERY_S = 3.0       # while orders stream in, redraw the chart at most thi
 NEED_YOU_TILE = 1         # the number that opens Needs you
 
 
+class ChartCanvas(FigureCanvasTkAgg):
+    """matplotlib's Tk canvas, kept at the size and resolution the report draws it at.
+
+    The stock canvas rescales its figure to the screen's pixel ratio when it first appears. On Windows that
+    ratio comes from tk scaling, which app.py pins to 1.0, and on Linux from the screen's DPI; the rescale
+    then shrinks the figure to the 1-pixel height the widget has before it is laid out, so the card showed
+    no chart (the saved PNG, drawn without Tk, was fine). The window's layout is in fixed pixels, so the
+    chart is too: this rescale is turned off.
+    """
+
+    def _update_device_pixel_ratio(self, event=None) -> None:
+        """Keep the figure as drawn (see the class note)."""
+
+
 def chart_ink() -> dict:
     """Return the window's chart colors, with the font only when matplotlib has it (so it never warns)."""
     ink = theme.chart_ink(theme.active_name())
@@ -69,7 +83,7 @@ class ReportView(tk.Frame):
         self._chart_sig = None
         self._chart_at = 0.0
         self._chart_job = None
-        self.canvas: FigureCanvasTkAgg | None = None
+        self.canvas: ChartCanvas | None = None
 
         head = self.head = parts.frame(self)  # the title row (toasts appear at its right end)
         head.pack(fill="x", pady=(0, px(16)))
@@ -152,7 +166,7 @@ class ReportView(tk.Frame):
                 figure.tight_layout()
         if self.canvas is not None:
             self.canvas.get_tk_widget().destroy()
-        self.canvas = FigureCanvasTkAgg(figure, master=self.chart_card.body)
+        self.canvas = ChartCanvas(figure, master=self.chart_card.body)
         widget = self.canvas.get_tk_widget()
         widget.configure(background=parts.colors()["surface"], highlightthickness=0, borderwidth=0)
         widget.pack(fill="x")

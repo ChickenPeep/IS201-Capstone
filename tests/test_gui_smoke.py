@@ -202,6 +202,25 @@ class WindowSmokeTests(unittest.TestCase):
             with self.subTest(row=(top, bottom)):
                 self.assertFalse(offset + top < cut < offset + bottom, "a chart row is sliced by the scroll edge")
 
+    def test_the_report_chart_keeps_its_size_with_windows_text_scaling(self):
+        # app.py pins tk scaling to 1.0 on Windows; matplotlib's canvas used to rescale to that and shrink to 1px.
+        self.root.geometry("1280x800")
+        scaling = self.root.tk.call("tk", "scaling")
+        self.root.tk.call("tk", "scaling", 1.0)
+        try:
+            for _ in range(16):
+                self.window.demo_tick()
+            with mock.patch("matplotlib.backends._backend_tk.sys.platform", "win32"):
+                self.window.show("report")
+                self._pump(0.3)
+                self.window.report._draw_chart()
+                self._pump(0.3)
+            canvas = self.window.report.canvas
+            self.assertEqual(canvas.figure.dpi, 100)
+            self.assertGreater(canvas.get_tk_widget().winfo_height(), 200, "the chart is drawn at full height")
+        finally:
+            self.root.tk.call("tk", "scaling", scaling)
+
     def test_the_empty_queue_says_so_calmly(self):
         self.window.demo_tick()
         self.window.show("queue")
