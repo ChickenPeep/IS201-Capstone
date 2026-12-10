@@ -84,7 +84,10 @@ class ChangeList(tk.Canvas, parts.ScrollTarget):
         if event.width == self._drawn_width:
             return
         self._cancel_resize()
-        self._resize_job = self.after(60, self.redraw)
+        if self._drawn_width <= px(80):  # first real size (it was drawn before it had one): draw now, no narrow flash
+            self.redraw()
+        else:
+            self._resize_job = self.after(60, self.redraw)
 
     def _cancel_resize(self) -> None:
         if self._resize_job is not None:
@@ -94,6 +97,9 @@ class ChangeList(tk.Canvas, parts.ScrollTarget):
     def redraw(self) -> None:
         """Draw every row at the canvas's current width."""
         self._resize_job = None
+        if self.winfo_width() <= 1:  # not laid out yet: _on_resize draws it once it has a width
+            self._drawn_width = 0
+            return
         c = parts.colors()
         self.delete("all")
         self.boxes, self._hover = [], None

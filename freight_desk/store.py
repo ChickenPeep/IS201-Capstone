@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 
@@ -132,6 +133,12 @@ class Store:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(path))
         self._db.row_factory = sqlite3.Row
+        if str(path) != MEMORY:
+            # Write-ahead logging: a commit appends to a log instead of rewriting the file and waiting for the disk
+            # twice. On Windows each plain commit cost about a millisecond, and a busy demo step makes hundreds.
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=NORMAL")
+        self._batch = 0
         self._db.executescript(SCHEMA)
         self._db.commit()
 
@@ -148,10 +155,22 @@ class Store:
         self.close()
 
     def _write(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
-        """Run one write statement and commit it at once so it survives a crash."""
+        """Run one write statement and commit it at once so it survives a crash (inside batch(), at its end)."""
         cursor = self._db.execute(sql, params)
-        self._db.commit()
+        if not self._batch:
+            self._db.commit()
         return cursor
+
+    @contextmanager
+    def batch(self):
+        """Commit every write made inside the with-block once, at its end (one demo step is one commit)."""
+        self._batch += 1
+        try:
+            yield self
+        finally:
+            self._batch -= 1
+            if not self._batch:
+                self._db.commit()
 
     def _po_for(self, order_id: str) -> str:
         """Return the PO number of a saved order, or the order_id itself if it is not saved yet."""
@@ -206,6 +225,10 @@ class Store:
         else:
             sql += " ORDER BY order_id"
         return [Order.from_dict(json.loads(r["data"])) for r in self._db.execute(sql, params)]
+
+    def statuses(self) -> list[tuple[str, str]]:
+        """Return (order_id, status) for every order, without loading the orders (fast, for counting)."""
+        return [(r["order_id"], r["status"]) for r in self._db.execute("SELECT order_id, status FROM orders")]
 
     def orders_with_po(self, po_number: str) -> list[Order]:
         """Return every saved order carrying this PO number, oldest first."""

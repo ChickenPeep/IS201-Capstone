@@ -62,8 +62,11 @@ class MainWindow:
         self.stack.pack(fill="both", expand=True, pady=(0, px(24)))
         self.views = {"queue": QueueView(self.stack, self), "orders": OrdersView(self.stack, self),
                       "changes": ChangesView(self.stack, self), "report": ReportView(self.stack, self)}
-        # Only the screen in front is placed (see show()): a hidden screen that kept its place would lay itself
-        # out again on every step of a window resize, for nothing.
+        # Every screen stays placed, stacked; show() raises one. A hidden screen is pinned at a fixed size, so a
+        # window resize doesn't lay it out again for nothing, and showing it at the same size needs no new layout.
+        # (Unplacing hidden screens instead made Windows lay out every card again on each switch: up to 2.6 s.)
+        for view in self.views.values():
+            view.place(x=0, y=0, relwidth=1, relheight=1)
         self.queue, self.orders, self.report = self.views["queue"], self.views["orders"], self.views["report"]
         self.changes = self.views["changes"]
         self._bind_keys()
@@ -168,10 +171,11 @@ class MainWindow:
         for key, item in self.nav.items():
             item.set_selected(key == name)
         view = self.views[name]
+        width, height = self.stack.winfo_width(), self.stack.winfo_height()
         for other in self.views.values():
-            if other is not view:
-                other.place_forget()
-        view.place(x=0, y=0, relwidth=1, relheight=1)
+            if other is not view and width > 1:
+                other.place_configure(relwidth=0, relheight=0, width=width, height=height)
+        view.place_configure(relwidth=1, relheight=1, width=0, height=0)
         view.tkraise()
         self.refresh()
         if select is not None:
