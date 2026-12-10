@@ -357,7 +357,7 @@ to at the start of the GUI step [decided: Gabriel owns the look].
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 - **All orders:** a searchable table with a status filter. Selecting an order shows its timeline.
-- **Report:** today's numbers, the chart image, and a **Save report** button.
+- **Report:** today's numbers, the outcomes chart (drawn by the window, `gui/chart.py`), and a **Save report** button.
 
 ## 11. Testing
 

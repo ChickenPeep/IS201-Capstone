@@ -70,18 +70,25 @@ def get(name: str) -> dict:
     return dict(PRESETS.get(name, PRESETS[DEFAULT]))
 
 
-def CHART_COLORS(name: str) -> tuple[str, str]:  # noqa: N802 - name fixed by the plan
-    """Return (ACCENT, DANGER) for the preset so the saved chart matches the window."""
-    preset = get(name)
-    return preset["ACCENT"], preset["DANGER"]
+# The chart's two colors per preset: blue for "fixed automatically", orange for "set aside" (the hue of the
+# Needs you pills). Each pair is checked for color-blind separation and 3:1 contrast on its preset's card.
+CHART_PAIRS: dict[str, tuple[str, str]] = {
+    "dispatch": ("#1F5AA6", "#B54708"),
+    "night": ("#5290E6", "#D9823A"),
+    "bus": ("#1F5AA6", "#B45309"),
+    "clean": ("#2563EB", "#C2410C"),
+}
 
 
-def chart_ink(name: str) -> dict:
-    """Return the colors and font family for drawing the outcomes chart inside the window in this preset."""
-    c, p = palette(name), get(name)
-    return {"background": c["surface"], "text": c["text"], "muted": c["muted_text"],
-            "grid": tint(c["surface"], 0.5, toward=c["border"]), "spine": c["border"],
-            "font": _active["family"] or p["FONT_FAMILY"]}
+def CHART_COLORS(name: str, paper: bool = False) -> tuple[str, str]:  # noqa: N802 - name fixed by the plan
+    """Return the (fixed, set aside) chart colors for the preset's window.
+
+    paper=True is for the saved chart, always on white: a dark preset's pair is too pale there, so it takes
+    the default pair."""
+    key = name if name in CHART_PAIRS else DEFAULT
+    if paper and not _is_light(PRESETS[key]["SURFACE"]):
+        key = DEFAULT
+    return CHART_PAIRS[key]
 
 
 def _rgb(color: str) -> tuple[int, int, int]:

@@ -9,8 +9,10 @@ Every screen of the window, shot from a temporary copy of the app after `summer_
   the four looks, for Gabriel to pick from. `settings.json` stays on `dispatch` until he answers.
 - `night-report.png`, `bus-report.png`: the Report screen in the dark look and in the wide-font look.
 
-The chart inside the window takes the look's colors. The chart Save report writes is always the light
-print version, whatever the look, so it prints and pastes into documents cleanly.
+The chart inside the window is drawn by the window itself (`gui/chart.py`) in the look's font and colors:
+blue for fixed automatically, the Needs you orange for set aside. Bars grow in, and pointing at a row says
+who handled it. The chart Save report writes (seaborn) has the same design, always on white, so it prints and
+pastes into documents cleanly. The `report` shots were retaken after this redesign.
 
 | File | What it shows |
 |---|---|

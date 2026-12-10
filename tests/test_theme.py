@@ -58,10 +58,11 @@ class PresetTests(unittest.TestCase):
         theme.get("dispatch")["BG"] = "#000000"
         self.assertEqual(theme.PRESETS["dispatch"]["BG"], "#F1F4F8")
 
-    def test_chart_colors_are_accent_and_danger(self):
-        self.assertEqual(theme.CHART_COLORS("dispatch"), ("#1F5AA6", "#B42318"))
-        self.assertEqual(theme.CHART_COLORS("night"), ("#F4A840", "#FF8A7A"))
+    def test_chart_colors_are_blue_for_fixed_and_the_needs_you_orange_for_set_aside(self):
+        self.assertEqual(theme.CHART_COLORS("dispatch"), ("#1F5AA6", "#B54708"))
+        self.assertEqual(theme.CHART_COLORS("night"), ("#5290E6", "#D9823A"))
         self.assertEqual(theme.CHART_COLORS("nope"), theme.CHART_COLORS("dispatch"))
+        self.assertEqual(set(theme.CHART_PAIRS), set(theme.PRESETS))
 
 
 class HoverAndChartTests(unittest.TestCase):
@@ -71,14 +72,19 @@ class HoverAndChartTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertGreaterEqual(theme.contrast(c["hover"], c["surface"]), 1.18)
 
-    def test_chart_ink_reads_on_its_own_background_in_every_preset(self):
+    def test_chart_colors_show_on_the_card_and_apart_from_each_other_in_every_preset(self):
         for name in theme.PRESETS:
-            ink = theme.chart_ink(name)
+            surface = theme.palette(name)["surface"]
+            fixed, set_aside = theme.CHART_COLORS(name)
             with self.subTest(name=name):
-                self.assertEqual(ink["background"], theme.palette(name)["surface"])
-                for role in ("text", "muted"):
-                    self.assertGreaterEqual(theme.contrast(ink[role], ink["background"]), theme.AA_TEXT)
-                self.assertTrue(ink["font"])
+                for color in (fixed, set_aside):
+                    self.assertGreaterEqual(theme.contrast(color, surface), theme.AA_LARGE)
+                for color in theme.CHART_COLORS(name, paper=True):  # the saved chart, always on white
+                    self.assertGreaterEqual(theme.contrast(color, "#FFFFFF"), theme.AA_LARGE)
+                red, _green, blue = theme._rgb(fixed)
+                self.assertGreater(blue, red, "fixed is a blue")
+                red, _green, blue = theme._rgb(set_aside)
+                self.assertGreater(red, blue, "set aside is an orange")
 
 
 class TintTests(unittest.TestCase):
