@@ -158,11 +158,15 @@ class OrdersView(tk.Frame):
     def show_order(self, order_id: str) -> None:
         """Select an order from elsewhere (clearing filters that would hide it)."""
         self.search_var.set("")
+        if self._search_job is not None:  # clearing the box queued a search that would scroll back to the top
+            self.after_cancel(self._search_job)
+            self._search_job = None
         self.status_filter = None
         self.chips.select(0)
         self.selected = order_id
         self.refresh()
         self.list.select(order_id, notify=False)
+        self.after_idle(lambda: self.list.select(order_id, notify=False))  # again once laid out, so its row scrolls into view
 
     def reset(self) -> None:
         """Clear the search, the filter and the selection, for a new day."""

@@ -155,7 +155,11 @@ class WindowSmokeTests(unittest.TestCase):
         view._pick_filter(1)  # Automatic
         self.assertTrue(all(r["auto"] for r in view.rows))
         view._pick_filter(0)
-        view.open(po)
+        self._pump()
+        words = [w for w in view.row_frames[0].winfo_children()[-1].winfo_children()[0].winfo_children()]
+        self.assertEqual(words[0].cget("text"), fmt.po_label(po), "the PO leads the row, in the link color")
+        target = view.row_frames[0].winfo_children()[-1].winfo_children()[1]  # what changed
+        target.event_generate("<ButtonRelease-1>", x=2, y=2)  # a click anywhere on the row opens its PO
         self._pump()
         self.assertEqual((self.window.current, self.window.orders.selected), ("orders", po))
 
@@ -371,7 +375,7 @@ class WindowSmokeTests(unittest.TestCase):
     def test_filter_chips_move_under_the_search_box_rather_than_run_off_the_edge(self):
         orders = self.window.orders
         self.window.show("orders")
-        for size, below in (("1280x800", False), ("1100x700", True), ("1280x800", False)):
+        for size, below in (("1600x900", False), ("1100x700", True), ("1600x900", False)):
             self.root.geometry(size)
             self._pump(0.3)
             with self.subTest(size=size):

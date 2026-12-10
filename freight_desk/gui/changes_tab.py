@@ -10,6 +10,7 @@ from freight_desk.gui.scale import px
 
 AUTO_WHO = "Automatic"   # the who pill on changes the tool made on its own (a person's shows their name)
 FILTERS = ("All", "Automatic", "By people")
+OPEN = "Open order ›"
 EMPTY = "No changes yet. Automatic fixes and anything a person changes on an order show up here."
 
 
@@ -101,8 +102,10 @@ class ChangesView(tk.Frame):
         for index, row in enumerate(self.rows):
             if index:
                 parts.rule(self.page.inner).pack(fill="x", padx=px(16))
-            line = parts.frame(self.page.inner)
-            line.pack(fill="x", padx=px(16), pady=px(12))
+            box = parts.frame(self.page.inner)  # the row's hover ground: it lights up so the row reads as a link
+            box.pack(fill="x", padx=px(4))
+            line = parts.frame(box)
+            line.pack(fill="x", padx=px(12), pady=px(12))
             slot = parts.frame(line, width=time_width, height=px(24))
             slot.pack_propagate(False)
             slot.pack(side="left", anchor="n")
@@ -113,24 +116,49 @@ class ChangesView(tk.Frame):
             actor.Mark(who, row["who"], row["auto"]).pack(side="left")
             label(who, row["who"], kind="caption", bold=True, tone="muted" if row["auto"] else "text").pack(
                 side="left", padx=(px(8), 0))
+            label(line, OPEN, kind="caption", bold=True, tone="accent").pack(side="right", anchor="n",
+                                                                           padx=(px(16), 0), pady=(px(2), 0))
             if row["undone"]:
                 widgets.Pill(line, "Undone", "cancelled").pack(side="right", anchor="n", padx=(px(16), 0))
             text = parts.frame(line)
             text.pack(side="left", fill="x", expand=True)
             order = orders.get(row["order_id"])
-            school = f"{fmt.DOT}{order.school_name}" if order is not None and order.school_name else ""
-            label(text, f"{fmt.po_label(row['order_id'])}{school}", kind="caption", tone="muted",
-                  wrap=True).pack(fill="x", pady=(px(2), 0))
+            head = parts.frame(text)
+            head.pack(fill="x", pady=(px(2), 0))
+            label(head, fmt.po_label(row["order_id"]), kind="caption", bold=True, tone="accent").pack(side="left")
+            if order is not None and order.school_name:
+                label(head, f"{fmt.DOT}{order.school_name}", kind="caption", tone="muted").pack(side="left")
             label(text, row["what"], bold=True, wrap=True).pack(fill="x", pady=(px(2), 0))
             if row["note"]:
                 label(text, f"Why: {row['note']}", kind="caption", tone="muted", wrap=True).pack(fill="x", pady=(px(2), 0))
-            parts.bind_tree(line, "<ButtonRelease-1>", lambda _e, o=row["order_id"]: self.open(o))
-            stack = [line]
+            parts.bind_tree(box, "<ButtonRelease-1>", lambda _e, o=row["order_id"]: self.open(o))
+            parts.bind_tree(box, "<Enter>", lambda _e, b=box: self._hover(b))
+            parts.bind_tree(box, "<Leave>", lambda _e, b=box: self.after_idle(self._hover, b))
+            stack = [box]
             while stack:  # the pointing hand anywhere on the row, so it reads as something to click
                 widget = stack.pop()
                 widget.configure(cursor=cursor)
                 stack.extend(widget.winfo_children())
+            box.line = line
             self.row_frames.append(line)
+
+    def _hover(self, box: tk.Frame) -> None:
+        """Tint a row while the pointer is over it (and clear it when the pointer leaves), like a link."""
+        if not box.winfo_exists():
+            return
+        under = self.winfo_containing(*self.winfo_pointerxy())
+        inside = under is not None and str(under).startswith(str(box))
+        if getattr(box, "lit", False) == inside:
+            return
+        c = parts.colors()
+        ground = c["hover"] if inside else c["surface"]
+        box.lit = inside
+        stack = [box]
+        while stack:  # repaint the row's frames, labels and marks on the new ground (pills keep their own)
+            widget = stack.pop()
+            if isinstance(widget, (tk.Frame, tk.Label, actor.Mark)):
+                widget.configure(background=ground)
+            stack.extend(widget.winfo_children())
 
     def open(self, order_id: str) -> None:
         """Open one order on All orders, showing its facts and full timeline."""
