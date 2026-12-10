@@ -54,7 +54,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.today = None
         self.selected: str | None = None
         self._hover: int | None = None
-        self.bind("<Configure>", lambda _e: self.redraw())
+        self.bind("<Configure>", lambda _e: self._resized())
         self.bind("<Motion>", self._on_motion)
         self.bind("<Leave>", lambda _e: self._set_hover(None))
         self.bind("<Button-1>", self._on_click)
@@ -71,6 +71,13 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.edited = set(edited or ())
         self.people = dict(people or {})
         self.selected = selected if self.index_of(selected) is not None else None
+        self.redraw()
+
+    def _resized(self) -> None:
+        """Redraw for the new size and keep the selected row in view (the list can shrink as the chips wrap)."""
+        index = self.index_of(self.selected)
+        if index is not None:
+            self._scroll_to(index)
         self.redraw()
 
     def index_of(self, order_id: str | None) -> int | None:

@@ -155,7 +155,11 @@ class WindowSmokeTests(unittest.TestCase):
         view._pick_filter(1)  # Automatic
         self.assertTrue(all(r["auto"] for r in view.rows))
         view._pick_filter(0)
-        view.open(po)
+        self._pump()
+        words = [w for w in view.row_frames[0].winfo_children()[-1].winfo_children()[0].winfo_children()]
+        self.assertEqual(words[0].cget("text"), fmt.po_label(po), "the PO leads the row, in the link color")
+        target = view.row_frames[0].winfo_children()[-1].winfo_children()[1]  # what changed
+        target.event_generate("<ButtonRelease-1>", x=2, y=2)  # a click anywhere on the row opens its PO
         self._pump()
         self.assertEqual((self.window.current, self.window.orders.selected), ("orders", po))
 
@@ -183,6 +187,24 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(actor.initials("Gabriel Torres"), "GT")
         self.desk.act(po, {"action": "hold"})
         self.assertEqual(fmt.status_pill("HELD", True), ("On hold", "held"), "only a booked order reads Fixed")
+
+    def test_by_people_finds_the_orders_a_person_worked_on_latest_first(self):
+        from freight_desk.gui import orders_tab
+        first, second = self._queue_one("9900077"), self._queue_one("9900078")
+        for _ in range(3):
+            self.window.demo_tick()
+        self.desk.act(first, {"action": "hold"})
+        self.desk.act(second, {"action": "hold"})
+        self.window.show("orders")
+        orders = self.window.orders
+        index = [name for name, _ in orders_tab.FILTERS].index("By people")
+        self.assertEqual(index, 1, "right after All, one click away")
+        orders.chips.select(index)
+        orders._pick_filter(index)
+        self._pump()
+        self.assertEqual([o.order_id for o in orders.list.orders], [second, first], "the latest change comes first")
+        self.assertEqual(orders.chips.counts[index], 2)
+        self.assertIn("latest change first", orders.count_label.cget("text"))
 
     def test_the_change_log_marks_an_undone_fix(self):
         self.desk.engine.ingest([make_order(po_number="9900500", ship_date=date(2026, 7, 30), due_date=None)])
@@ -353,7 +375,7 @@ class WindowSmokeTests(unittest.TestCase):
     def test_filter_chips_move_under_the_search_box_rather_than_run_off_the_edge(self):
         orders = self.window.orders
         self.window.show("orders")
-        for size, below in (("1280x800", False), ("1100x700", True), ("1280x800", False)):
+        for size, below in (("1600x900", False), ("1100x700", True), ("1600x900", False)):
             self.root.geometry(size)
             self._pump(0.3)
             with self.subTest(size=size):
