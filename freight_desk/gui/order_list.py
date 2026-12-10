@@ -54,7 +54,11 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.today = None
         self.selected: str | None = None
         self._hover: int | None = None
-        self.bind("<Configure>", lambda _e: self.redraw())
+        self._painted: set[int] = set()  # rows drawn since the last full redraw; the rest are drawn as they scroll in
+        self._painted_width = 0
+        self._on_view = None
+        self.configure(yscrollcommand=self._view_changed)
+        self.bind("<Configure>", self._on_configure)
         self.bind("<Motion>", self._on_motion)
         self.bind("<Leave>", lambda _e: self._set_hover(None))
         self.bind("<Button-1>", self._on_click)
@@ -135,14 +139,50 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         if index is not None:
             self.select(self.orders[index].order_id)
 
+    def follow_scroll(self, callback) -> None:
+        """Also tell callback(first, last) where the list is scrolled, e.g. a ThinBar's set."""
+        self._on_view = callback
+
+    def _view_changed(self, first: str, last: str) -> None:
+        """When the list scrolls, draw the rows that came into view, then pass the position on."""
+        self._paint_visible()
+        if self._on_view is not None:
+            self._on_view(first, last)
+
+    def _on_configure(self, event) -> None:
+        """On a resize, repaint only when the width changed (rows are laid out by width); a taller list just
+        shows more rows, which _paint_visible draws."""
+        if event.width != self._painted_width:
+            self.redraw()
+        else:
+            self._paint_visible()
+
+    def _visible_rows(self) -> range:
+        """Return the rows in view, plus one screenful above and below so a quick scroll never shows a gap."""
+        height = max(self.winfo_height(), 1)
+        top = self.canvasy(0)
+        first = max(0, int((top - height) // self.ROW))
+        last = min(len(self.orders), int((top + 2 * height) // self.ROW) + 1)
+        return range(first, last)
+
+    def _paint_visible(self) -> None:
+        """Draw the rows in view that aren't drawn yet."""
+        for index in self._visible_rows():
+            if index not in self._painted:
+                self._paint_row(index)
+
     def redraw(self) -> None:
-        """Repaint every row."""
+        """Repaint the list: only the rows in view are drawn now, the others as they scroll in.
+
+        A day has 200+ orders; drawing every row on every resize step took about 60 ms, which made dragging the
+        window edge stutter. Drawing the dozen or so rows in view takes a few."""
         c = parts.colors()
         self.delete("all")
+        self._painted.clear()
         width = max(self.winfo_width(), 1)
+        self._painted_width = self.winfo_width()
         self.configure(scrollregion=(0, 0, width, max(len(self.orders) * self.ROW, 1)), yscrollincrement=self.ROW // 2)
-        for index in range(len(self.orders)):
-            self._paint_row(index)
+        self._paint_visible()
         if not self.orders:
             self.create_text(width / 2, px(48), text="No orders match", font=theme.font("body"),
                              fill=parts.readable(c["muted_text"], c["surface"]))
@@ -152,6 +192,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         c = parts.colors()
         tag = f"row{index}"
         self.delete(tag)
+        self._painted.add(index)
         order = self.orders[index]
         width = max(self.winfo_width(), 1)
         body, caption = theme.font("body"), theme.font("caption")

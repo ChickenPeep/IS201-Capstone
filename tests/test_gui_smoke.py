@@ -667,6 +667,37 @@ class WindowSmokeTests(unittest.TestCase):
         first_shape = lambda row: order_list.type(order_list.find_withtag(f"row{row}")[0])  # noqa: E731
         self.assertEqual([first_shape(row) for row in (1, 2, 3)], ["line", "polygon", "line"])
 
+    def test_only_the_screen_in_front_takes_part_in_a_resize(self):
+        self.window.show("orders")
+        self._pump()
+        self.assertTrue(self.window.orders.winfo_ismapped())
+        self.assertFalse(self.window.queue.winfo_ismapped())
+        self.assertFalse(self.window.report.winfo_ismapped())
+        self.window.show("queue")
+        self._pump()
+        self.assertTrue(self.window.queue.winfo_ismapped())
+        self.assertFalse(self.window.orders.winfo_ismapped())
+
+    def test_the_order_list_draws_only_the_rows_near_the_view_and_the_rest_as_they_scroll_in(self):
+        for _ in range(30):
+            self.window.demo_tick()
+        self.window.show("orders")
+        self._pump()
+        order_list = self.window.orders.list
+        on_screen = order_list.winfo_height() // order_list.ROW + 1
+        self.assertGreater(len(order_list.orders), 4 * on_screen)
+        drawn = {int(tag[3:]) for item in order_list.find_all() for tag in order_list.gettags(item) if tag.startswith("row")}
+        self.assertLess(len(drawn), len(order_list.orders))
+        last = len(order_list.orders) - 1
+        self.assertNotIn(last, drawn)
+        order_list.yview_moveto(1.0)
+        self._pump()
+        self.assertTrue(order_list.find_withtag(f"row{last}"))
+        with mock.patch.object(order_list, "redraw", wraps=order_list.redraw) as redraw:
+            self.root.geometry(f"{self.root.winfo_width()}x{self.root.winfo_height() + 40}")  # taller only
+            self._pump()
+        redraw.assert_not_called()
+
     def test_closing_leaves_no_stray_callbacks(self):
         self.window.toggle_feed()
         self._pump(0.2)
