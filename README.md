@@ -90,11 +90,14 @@ The window remembers where it was when you close it. To replay a day from the st
   A dropped duplicate or a cancelled order is closed, so its fixes show no Undo. A held order shows
   **Release** (back into the flow), **Edit a field** and **Cancel** here.
 - **Change log**: every change to every order in one list, newest first, so nothing needs clicking
-  into. Each row shows the time, **who** made it (**Automatic** for the tool's own fixes, or the
-  coordinator's name from `settings.json` for changes made by hand), the order, and what changed
-  (before → after, with the evidence for an automatic fix). Filter to **Automatic** or **By people**;
-  click a row to open that order. A booked order a person changed by hand shows a **Fixed** pill
-  instead of **Booked** on All orders.
+  into. Each row shows the time, **who** made it, the order, and what changed (before → after, with
+  the evidence for an automatic fix). Filter to **Automatic** or **By people**; click a row to open
+  that order.
+- **Who did it, everywhere**: the tool's own work carries the square **FD** mark; anything a person
+  did carries a round mark with their initials (the name comes from `coordinator_name` in
+  `settings.json`). On All orders, an order a person touched shows their initials beside its status,
+  its header says "Booked automatically" or "Booked by Gabriel", and a booked order a person changed
+  by hand shows **Fixed** instead of **Booked**.
 - **Report**: today's numbers and a chart of what was fixed on its own vs set aside. **Save report**
   writes it to `output/reports/2026-07-28/`.
 - **Bringing in your own orders**: press **Import file** and pick a CSV, or drop CSV files into

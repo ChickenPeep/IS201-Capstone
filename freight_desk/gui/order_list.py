@@ -7,7 +7,7 @@ from __future__ import annotations
 import tkinter as tk
 
 from freight_desk.gui import format as fmt
-from freight_desk.gui import parts, theme, widgets
+from freight_desk.gui import actor, parts, theme, widgets
 from freight_desk.gui.scale import px
 
 
@@ -50,6 +50,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.orders: list = []
         self.notes: dict[str, str] = {}
         self.edited: set[str] = set()
+        self.people: dict[str, str] = {}
         self.today = None
         self.selected: str | None = None
         self._hover: int | None = None
@@ -59,14 +60,16 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.bind("<Button-1>", self._on_click)
 
     def set_orders(self, orders: list, today, selected: str | None = None, notes: dict | None = None,
-                   edited: set | None = None) -> None:
+                   edited: set | None = None, people: dict | None = None) -> None:
         """Show these orders with selected highlighted (cleared when it isn't among them), in one repaint.
 
         notes adds a word to some rows' second line, e.g. the carrier when a search matched its name;
-        edited holds the orders a person changed by hand, whose Booked pill reads Fixed.
+        edited holds the orders a person changed by hand, whose Booked pill reads Fixed; people maps each order a
+        person acted on to their name, shown as their initials beside the pill (orders the tool handled alone show none).
         """
         self.orders, self.today, self.notes = list(orders), today, dict(notes or {})
         self.edited = set(edited or ())
+        self.people = dict(people or {})
         self.selected = selected if self.index_of(selected) is not None else None
         self.redraw()
 
@@ -164,6 +167,10 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
             self.create_line(self.PAD, top, width - self.PAD, top, fill=c["border"], tags=tag)
         text, kind = fmt.status_pill(order.status, order.order_id in self.edited)
         pill = draw_pill(self, width - self.PAD, top + px(22), text, kind, ground, tag)
+        if order.order_id in self.people:  # a person acted on it: their initials sit just before the pill
+            size = px(actor.SIZE)
+            pill += px(6) + actor.draw(self, width - self.PAD - pill - px(6) - size / 2, top + px(22),
+                                       self.people[order.order_id], False, tag)
         po = elide(self, bold, fmt.po_label(order.order_id), width - 2 * self.PAD - pill - px(8))
         self.create_text(self.PAD, top + px(22), text=po, anchor="w", font=bold, fill=c["text"], tags=tag)
         due = fmt.due_short(order.due_date, self.today) if self.today else ""

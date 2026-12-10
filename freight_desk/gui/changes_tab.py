@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
-from freight_desk.gui import chrome, parts, theme, widgets, wording
+from freight_desk.gui import actor, chrome, parts, theme, widgets, wording
 from freight_desk.gui import format as fmt
 from freight_desk.gui.parts import SPACE, label
 from freight_desk.gui.scale import px
@@ -96,8 +96,7 @@ class ChangesView(tk.Frame):
         orders = {o.order_id: o for o in self.window.desk.store.orders()}
         time_width = widgets.measure(self, theme.font("caption"), "12:00 PM") + SPACE
         who_width = max(widgets.measure(self, widgets.bold("caption"), r["who"]) for r in self.rows)
-        who_width += 2 * widgets.Pill.PAD_X + SPACE
-        pill_height = max(px(24), widgets.linespace(self, widgets.bold("caption")) + px(8))  # as tall as a Pill draws itself
+        who_width += px(actor.SIZE) + px(8) + 2 * SPACE
         cursor = widgets.hand_cursor(self)
         for index, row in enumerate(self.rows):
             if index:
@@ -108,10 +107,12 @@ class ChangesView(tk.Frame):
             slot.pack_propagate(False)
             slot.pack(side="left", anchor="n")
             label(slot, fmt.clock_text(row["at"]), kind="caption", tone="muted").pack(side="left")
-            who = parts.frame(line, width=who_width, height=pill_height)
+            who = parts.frame(line, width=who_width, height=px(24))
             who.pack_propagate(False)
             who.pack(side="left", anchor="n")
-            widgets.Pill(who, row["who"], "fixed" if row["auto"] else "person").pack(side="left")
+            actor.Mark(who, row["who"], row["auto"]).pack(side="left")
+            label(who, row["who"], kind="caption", bold=True, tone="muted" if row["auto"] else "text").pack(
+                side="left", padx=(px(8), 0))
             if row["undone"]:
                 widgets.Pill(line, "Undone", "cancelled").pack(side="right", anchor="n", padx=(px(16), 0))
             text = parts.frame(line)

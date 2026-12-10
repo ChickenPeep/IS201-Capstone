@@ -18,12 +18,11 @@ REDUCED_MOTION = False  # True makes every slide, fade and open/close animation 
 # component (label to key cap, glyph to text, a pill's side padding) may take a 4px half-step (4, 12).
 CARD_RADIUS = px(10)
 
-PILL_KINDS = ("booked", "needs_you", "held", "cancelled", "dropped", "fixed", "person")
+PILL_KINDS = ("booked", "needs_you", "held", "cancelled", "dropped", "fixed")
 # Which palette color each pill kind is built from.
 _PILL_BASE = {
     "booked": "ok_text", "needs_you": "attention_text", "held": "held_text",
     "cancelled": "muted_text", "dropped": "muted_text", "fixed": "accent",
-    "person": "text",  # a change a person made (the Change log), set apart from the tool's accent
 }
 
 

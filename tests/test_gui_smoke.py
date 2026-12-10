@@ -144,8 +144,12 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(sum(r["auto"] for r in rows), len(fixes), "every automatic fix is listed")
         self.assertTrue(all(r["who"] == changes_tab.AUTO_WHO for r in rows if r["auto"]))
         self.assertEqual(len(view.row_frames), len(rows))
-        pills = [w.text for frame in view.row_frames for w in frame.winfo_children()[1].winfo_children()]
-        self.assertEqual(pills[0], self.desk.settings.coordinator_name, "each row shows who made the change")
+        from freight_desk.gui import actor
+        marks = [w for frame in view.row_frames for w in frame.winfo_children()[1].winfo_children()
+                 if isinstance(w, actor.Mark)]
+        self.assertEqual(len(marks), len(rows), "every row carries a who mark")
+        self.assertEqual((marks[0].who, marks[0].auto), (self.desk.settings.coordinator_name, False))
+        self.assertTrue(all(m.auto for m, r in zip(marks, rows) if r["auto"]), "the tool's rows carry the FD mark")
         view._pick_filter(2)  # By people
         self.assertTrue(view.rows and not any(r["auto"] for r in view.rows))
         view._pick_filter(1)  # Automatic
@@ -168,6 +172,15 @@ class WindowSmokeTests(unittest.TestCase):
         pills = [w for w in self.window.orders.detail.inner.winfo_children()[0].winfo_children()[0].winfo_children()
                  if isinstance(w, widgets.Pill)]
         self.assertEqual([p.text for p in pills], ["Fixed"])
+        from freight_desk.gui import actor
+        head = self.window.orders.detail.inner.winfo_children()[0].winfo_children()[0]
+        words = [shown(w.cget("text")) for w in head.winfo_children() if isinstance(w, tk.Label)]
+        self.assertEqual(words, [f"by {self.desk.settings.coordinator_name}"], "the pill says Fixed, the words say who")
+        self.assertEqual(self.window.orders.list.people.get(po), self.desk.settings.coordinator_name)
+        self.assertEqual(actor.headline("BOOKED", []), ("automatically", True, ""))
+        self.assertEqual(actor.headline("HELD", [{"who": "Sam", "action": "hold"}])[0], "Last change by Sam")
+        self.assertIsNone(actor.headline("NEEDS_YOU", []))
+        self.assertEqual(actor.initials("Gabriel Torres"), "GT")
         self.desk.act(po, {"action": "hold"})
         self.assertEqual(fmt.status_pill("HELD", True), ("On hold", "held"), "only a booked order reads Fixed")
 

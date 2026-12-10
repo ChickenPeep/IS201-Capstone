@@ -7,10 +7,11 @@ from collections import Counter
 from tkinter import ttk
 
 from freight_desk.gui import format as fmt
-from freight_desk.gui import chrome, dialogs, parts, theme, widgets, wording
+from freight_desk.gui import actor, chrome, dialogs, parts, theme, widgets, wording
 from freight_desk.gui.order_list import OrderList
 from freight_desk.gui.parts import SPACE, label
-from freight_desk.models import BOOKED, CANCELLED, DROPPED, HELD, NEEDS_YOU
+from freight_desk.gui.desk import EDIT_ACTIONS
+from freight_desk.models import CANCELLED, DROPPED, HELD, NEEDS_YOU
 from freight_desk.gui.scale import px
 
 UNDO_CLOSED = (DROPPED, CANCELLED)  # a dropped or cancelled order is closed: its fixes can't be undone
@@ -138,7 +139,8 @@ class OrdersView(tk.Frame):
         if len(set(notes.values())) <= 1 and len(notes) == len(shown):
             notes = {}  # every row has the same carrier: the search box already says which
         self._place_chips()  # the counts may have widened the chips
-        self.list.set_orders(shown, desk.clock.today, self.selected, notes, desk.edited_ids())  # one repaint; a hidden order is unselected
+        people = {order_id: rows[-1]["who"] for order_id, rows in desk.decisions_by_order().items()}
+        self.list.set_orders(shown, desk.clock.today, self.selected, notes, desk.edited_ids(), people)  # one repaint; a hidden order is unselected
         self.selected = self.list.selected  # so the detail never shows an order the list no longer does
         self._render_detail()
 
@@ -204,10 +206,14 @@ class OrdersView(tk.Frame):
         desk, today = self.window.desk, self.window.desk.clock.today
         head = parts.frame(parent)
         head.pack(fill="x")
-        edited = order.order_id in desk.edited_ids()
+        decisions = desk.decisions_by_order().get(order.order_id, [])
+        edited = any(d["action"] in EDIT_ACTIONS for d in decisions)
         widgets.Pill(head, *fmt.status_pill(order.status, edited)).pack(side="left")
-        if edited and order.status == BOOKED:
-            label(head, "Booked after a person changed it by hand", tone="muted").pack(side="left", padx=(SPACE, 0))
+        said = actor.headline(order.status, decisions)
+        if said is not None:  # who handled it: the tool on its own, or a person by hand
+            words, auto, who = said
+            actor.Mark(head, who, auto).pack(side="left", padx=(px(12), px(6)))
+            label(head, words, tone="muted" if auto else "text", bold=not auto).pack(side="left")
         label(parent, order.school_name or "School name missing", kind="title", wrap=True).pack(fill="x", pady=(px(12), 0))
         label(parent, f"{fmt.po_label(order.order_id)}{fmt.DOT}{fmt.size_text(order)}", tone="muted",
               wrap=True).pack(fill="x", pady=(px(4), 0))
