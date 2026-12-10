@@ -61,7 +61,8 @@ class OutcomeChart(tk.Canvas):
         self._unseen = False  # rows arrived while the screen was hidden: grow them in when it shows
         self.bind("<Map>", lambda _e: self._on_map(), add="+")
         self._fixed_color, self._aside_color = theme.CHART_COLORS(theme.active_name())
-        self.bind("<Configure>", lambda _e: self._draw(), add="+")
+        self._drawn_width = 0
+        self.bind("<Configure>", self._on_resize, add="+")
         self.bind("<Motion>", self._on_motion, add="+")
         self.bind("<Leave>", lambda _e: self._set_hover(None), add="+")
         self.bind("<Destroy>", lambda _e: self.cancel(), add="+")
@@ -136,8 +137,14 @@ class OutcomeChart(tk.Canvas):
 
     # ------------------------------------------------------------ drawing
 
+    def _on_resize(self, event) -> None:
+        """Repaint when the width changes; the chart sets its own height, so a height change needs nothing."""
+        if event.width != self._drawn_width:
+            self._draw()
+
     def _draw(self) -> None:
         """Paint the title, the column headings and every row at the canvas's current width."""
+        self._drawn_width = self.winfo_width()
         self.delete("all")
         self.spans, self.bar_boxes = [], []
         c, width = self._c, self.winfo_width() - 2 * INSET  # drawn from (0, 0), then moved in by INSET
