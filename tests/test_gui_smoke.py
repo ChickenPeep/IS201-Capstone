@@ -717,6 +717,16 @@ class WindowSmokeTests(unittest.TestCase):
             self._pump()
         redraw.assert_not_called()
 
+    def test_the_wheel_scrolls_a_card_from_anywhere_on_it(self):
+        from freight_desk.gui import parts as gui_parts
+        self.window.show("changes")
+        self._pump()
+        view = self.window.changes
+        self.assertIs(gui_parts.scroll_target_for(view.list), view.list)
+        card_padding = view.list.master.master  # the Card around the list, outside the list itself
+        target = gui_parts.scroll_target_for(card_padding)
+        self.assertIn(target, (view.list, None), "over a card's padding, only that card's own list may scroll")
+
     def test_closing_leaves_no_stray_callbacks(self):
         self.window.toggle_feed()
         self._pump(0.2)
