@@ -76,7 +76,7 @@ class OrdersView(tk.Frame):
         list_card.pack_propagate(False)
         self.list = OrderList(list_card.body, self._on_select)
         bar = parts.ThinBar(list_card.body, self.list.yview)
-        self.list.configure(yscrollcommand=bar.set)
+        self.list.follow_scroll(bar.set)
         bar.pack(side="right", fill="y", pady=SPACE)
         self.list.pack(side="left", fill="both", expand=True, pady=px(4))
         detail_card = widgets.Card(body, padding=px(24))
@@ -312,7 +312,7 @@ class OrdersView(tk.Frame):
         """Show why a held order's action didn't happen, just above its buttons."""
         if self.held_message is not None and self.held_message.winfo_exists():
             parts.set_text(self.held_message, text)
-            if not self.held_message.winfo_ismapped():
+            if not self.held_message.winfo_manager():
                 self.held_message.pack(fill="x", pady=(SPACE, 0), before=self.held_flow)
 
     def _section(self, parent: tk.Misc, title: str, count: int | None = None) -> None:

@@ -45,8 +45,8 @@ class ReportView(tk.Frame):
 
         self.page = parts.ScrollFrame(self, edges=True)
         self.page.pack(fill="x")
-        self.bind("<Configure>", lambda _e: self._fit_page(), add="+")
-        self.page.inner.bind("<Configure>", lambda _e: self._fit_page(), add="+")
+        self.bind("<Configure>", lambda _e: self._queue_fit(), add="+")
+        self.page.inner.bind("<Configure>", lambda _e: self._queue_fit(), add="+")
         # One panel holding the five numbers, split by thin lines: numbers to read, not five cards that look
         # clickable. Only "need you" opens something (the Needs you screen), so only it reacts to the pointer.
         strip = widgets.Card(self.page.inner, padding=px(4))
@@ -90,6 +90,17 @@ class ReportView(tk.Frame):
         self.chart.set_rows(outcome_rows(store), chart_message(store))
         self.after_idle(self._fit_page)
 
+    def _queue_fit(self) -> None:
+        """Fit the page once the current burst of size changes is over (a window drag sends many per step)."""
+        if getattr(self, "_fit_job", None) is None:
+            self._fit_job = self.after_idle(self._run_fit)
+
+    def _run_fit(self) -> None:
+        """Run a queued _fit_page."""
+        self._fit_job = None
+        if self.winfo_exists():
+            self._fit_page()
+
     def _fit_page(self) -> None:
         """End the scrolling page between tiles and chart rows, never through a label (a hairline marks more)."""
         space = self.winfo_height() - self.page.winfo_y()
@@ -114,5 +125,8 @@ class ReportView(tk.Frame):
         self._summary_sig = None
 
     def cancel(self) -> None:
-        """Stop the chart's animation (when the window closes)."""
+        """Stop the chart's animation and a queued page fit (when the window closes)."""
         self.chart.cancel()
+        if getattr(self, "_fit_job", None) is not None:
+            self.after_cancel(self._fit_job)
+            self._fit_job = None

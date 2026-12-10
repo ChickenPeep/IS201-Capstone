@@ -18,7 +18,7 @@ from freight_desk.gui.scale import px
 
 FEED_MS = 1500          # one demo-feed step every 1.5 real seconds
 SIDEBAR_WIDTH = px(232)
-MAX_CONTENT = px(1240)      # the content column never grows wider than this, so lines stay readable
+MAX_CONTENT = px(1680)      # the content column never grows wider than this (a big monitor gets more room, then margins)
 GUTTER = px(24)
 VIEWS = (("queue", "Needs you"), ("orders", "All orders"), ("changes", "Change log"), ("report", "Report"))
 
@@ -62,8 +62,8 @@ class MainWindow:
         self.stack.pack(fill="both", expand=True, pady=(0, px(24)))
         self.views = {"queue": QueueView(self.stack, self), "orders": OrdersView(self.stack, self),
                       "changes": ChangesView(self.stack, self), "report": ReportView(self.stack, self)}
-        for view in self.views.values():
-            view.place(x=0, y=0, relwidth=1, relheight=1)
+        # Only the screen in front is placed (see show()): a hidden screen that kept its place would lay itself
+        # out again on every step of a window resize, for nothing.
         self.queue, self.orders, self.report = self.views["queue"], self.views["orders"], self.views["report"]
         self.changes = self.views["changes"]
         self._bind_keys()
@@ -168,6 +168,10 @@ class MainWindow:
         for key, item in self.nav.items():
             item.set_selected(key == name)
         view = self.views[name]
+        for other in self.views.values():
+            if other is not view:
+                other.place_forget()
+        view.place(x=0, y=0, relwidth=1, relheight=1)
         view.tkraise()
         self.refresh()
         if select is not None:

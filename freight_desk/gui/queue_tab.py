@@ -98,10 +98,10 @@ class QueueView(tk.Frame):
             title, body = fmt.empty_state(counts["total"], counts["handled"])
             self.empty_title.configure(text=title)
             self.empty_body.configure(text=body)
-            if not self.empty.winfo_ismapped():
+            if not self.empty.winfo_manager():  # packed or not (winfo_ismapped is False while the screen is hidden)
                 self.body.pack_forget()
                 self.empty.pack(fill="both", expand=True)
-        elif not self.body.winfo_ismapped():
+        elif not self.body.winfo_manager():
             self.empty.pack_forget()
             self.body.pack(fill="both", expand=True)
 
@@ -362,7 +362,7 @@ class QueueView(tk.Frame):
         """Show why an action didn't happen, in plain words, just above the buttons."""
         if self.message is not None and self.message.winfo_exists():
             parts.set_text(self.message, text)
-            if not self.message.winfo_ismapped():
+            if not self.message.winfo_manager():
                 self.message.pack(fill="x", pady=(px(12), 0), before=self.flow)
 
     def _after_action(self, after) -> None:

@@ -1,14 +1,14 @@
-"""One number, UI_SCALE, that every size in the window is multiplied by, so the window fits any screen.
+"""One number, UI_SCALE, that every size in the window is multiplied by: the operating system's display scaling.
 
 The layout was designed in pixels on a Mac, where the system already takes care of Retina screens. Windows does
 not: a laptop set to 125% or 150% display scaling has more real pixels per inch, so a fixed 13px font looks tiny.
-On a big monitor, fixed sizes also leave the window looking "zoomed out" when it is maximized.
+So before the first widget is built, app.py calls setup(root), which reads the display scaling (1.5 at 150% on
+Windows; always 1.0 on a Mac) and sets UI_SCALE to it. px(n) turns a design size into real pixels, and Tk's font
+scaling is set to the same number so text grows with everything else.
 
-So before the first widget is built, app.py calls setup(root). It works out:
-  - dpi:  how much the operating system scales things (1.5 at 150% on Windows; always 1.0 on a Mac),
-  - room: how much bigger or smaller this screen is than the 1440x900 screen the layout was made for,
-and sets UI_SCALE = dpi * room. px(n) then turns a design size into real pixels, and Tk's font scaling is set
-to the same number so text grows with everything else.
+The screen's resolution does not change UI_SCALE, the same as any other Windows app: a bigger or sharper monitor
+at the same display scaling gives the window more room (more rows, wider panels), not bigger buttons. Windows
+users who want everything bigger raise the display scaling, which this follows.
 
 This module imports nothing from the rest of the window, so it can be set up before the other modules are
 imported (their size constants, such as SPACE = px(8), are worked out when they are imported). Tests never call
@@ -19,9 +19,6 @@ To try another size by hand, set FREIGHT_DESK_SCALE before starting, e.g. FREIGH
 from __future__ import annotations
 
 import os
-
-DESIGN_SCREEN = (1440, 900)  # the screen size, in logical pixels, the layout was polished on
-MIN_ROOM, MAX_ROOM = 0.8, 1.6  # never shrink below 80% or grow past 160% for screen size alone
 
 UI_SCALE = 1.0
 
@@ -63,25 +60,19 @@ def system_dpi_factor(root) -> float:
     return max(1.0, float(root.winfo_fpixels("1i")) / 96)  # older Windows and Linux: pixels per inch / 96
 
 
-def choose_scale(dpi: float, screen_width: int, screen_height: int) -> float:
-    """Return UI_SCALE for a screen of this many real pixels at this display scaling.
-
-    The screen size in logical pixels (real pixels / dpi) is compared with the design screen; the smaller of
-    the two ratios wins, so the window always fits both ways."""
-    logical_w, logical_h = screen_width / dpi, screen_height / dpi
-    room = min(logical_w / DESIGN_SCREEN[0], logical_h / DESIGN_SCREEN[1])
-    room = max(MIN_ROOM, min(MAX_ROOM, room))
-    return round(dpi * room, 3)
+def choose_scale(dpi: float) -> float:
+    """Return UI_SCALE for this display scaling: the scaling itself, kept between 1.0 and 4.0."""
+    return round(max(1.0, min(4.0, dpi)), 3)
 
 
 def setup(root) -> float:
-    """Pick UI_SCALE for the screen the root window is on, and scale Tk's fonts to match. Call before building."""
+    """Pick UI_SCALE from the display scaling, and scale Tk's fonts to match. Call before building."""
     global UI_SCALE
     forced = os.environ.get("FREIGHT_DESK_SCALE", "")  # e.g. FREIGHT_DESK_SCALE=1.25 to pick a size by hand
     try:
         UI_SCALE = max(0.5, min(4.0, float(forced)))
     except ValueError:
         dpi = system_dpi_factor(root)
-        UI_SCALE = choose_scale(dpi, root.winfo_screenwidth(), root.winfo_screenheight())
+        UI_SCALE = choose_scale(dpi)
     root.tk.call("tk", "scaling", UI_SCALE)  # a font point is UI_SCALE pixels: 13pt text is 13px at scale 1.0
     return UI_SCALE
