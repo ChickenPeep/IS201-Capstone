@@ -175,6 +175,15 @@ class StoreHistoryTests(unittest.TestCase):
         self.assertEqual([e["message"] for e in second], ["Second copy arrived"])
         self.assertEqual(second[0]["po_number"], "10001")
 
+    def test_every_timeline_at_once_matches_each_order_read_alone(self):
+        self.store.add_event("10001", datetime(2026, 7, 28, 9, 5), "booked", "Booked with K1", {"price": 412.5})
+        self.store.add_event("10001", datetime(2026, 7, 28, 9, 0), "arrived", "Order arrived")
+        self.store.add_event("10001#2", datetime(2026, 7, 28, 9, 1), "arrived", "Second copy arrived")
+        timelines = self.store.events_by_order()
+        self.assertEqual(set(timelines), {"10001", "10001#2"})
+        for order_id, events in timelines.items():
+            self.assertEqual(events, self.store.events(order_id))
+
     def test_fix_round_trip_and_undo_flag(self):
         fix = Fix("WEIGHT_DECIMAL", "weight_lb", 18000.0, 1800.0, ["3 pallets x 600 lb", "past orders ~1,800 lb"])
         fix_id = self.store.add_fix("10001", AT, fix)

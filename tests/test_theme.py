@@ -12,10 +12,10 @@ from tkinter import font as tkfont
 from freight_desk.gui import theme, widgets
 
 KEYS = {
-    "BG", "SURFACE", "TEXT", "MUTED", "ACCENT", "ON_ACCENT", "DANGER", "OK", "BORDER",
+    "BG", "SURFACE", "TEXT", "MUTED", "ACCENT", "ON_ACCENT", "DANGER", "OK", "BORDER", "ATTENTION",
     "FONT_FAMILY", "FONT_SIZE", "PAD", "ROW_HEIGHT",
 }
-COLOR_KEYS = ["BG", "SURFACE", "TEXT", "MUTED", "ACCENT", "ON_ACCENT", "DANGER", "OK", "BORDER"]
+COLOR_KEYS = ["BG", "SURFACE", "TEXT", "MUTED", "ACCENT", "ON_ACCENT", "DANGER", "OK", "BORDER", "ATTENTION"]
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -23,7 +23,7 @@ class PresetTests(unittest.TestCase):
     def test_exactly_four_presets(self):
         self.assertEqual(set(theme.PRESETS), {"dispatch", "night", "bus", "clean"})
 
-    def test_every_preset_has_all_thirteen_keys(self):
+    def test_every_preset_has_all_fourteen_keys(self):
         for name, preset in theme.PRESETS.items():
             with self.subTest(name=name):
                 self.assertEqual(set(preset), KEYS)
@@ -36,10 +36,10 @@ class PresetTests(unittest.TestCase):
 
     def test_exact_values_from_brief(self):
         expected = {
-            "dispatch": ("#F6F1E7 #FFFFFF #1F2328 #6B6F76 #1F4E79 #FFFFFF #B42318 #1E7B4A #D9D2C3", "Helvetica", 13, 10, 30),
-            "night": ("#0C0E13 #171A21 #ECEAE4 #9A9DA6 #F4A840 #1C1008 #FF8A7A #3DD68C #2B2F38", "Helvetica", 13, 10, 30),
-            "bus": ("#FBF6E9 #FFFDF7 #22201C #6E6658 #22201C #FFFFFF #C2410C #3F7D3A #E3D9BF", "Verdana", 12, 10, 30),
-            "clean": ("#F4F5F7 #FFFFFF #111827 #6B7280 #15803D #FFFFFF #DC2626 #15803D #E5E7EB", "Helvetica", 13, 14, 36),
+            "dispatch": ("#F1F4F8 #FFFFFF #1F2328 #5F6672 #1F5AA6 #FFFFFF #B42318 #1E7B4A #D8DEE7 #B54708", "Helvetica", 13, 10, 30),
+            "night": ("#0C0E13 #171A21 #ECEAE4 #9A9DA6 #F4A840 #1C1008 #FF8A7A #3DD68C #2B2F38 #FDBA74", "Helvetica", 13, 10, 30),
+            "bus": ("#FBF6E9 #FFFDF7 #22201C #6E6658 #22201C #FFFFFF #C2410C #3F7D3A #E3D9BF #B45309", "Verdana", 12, 10, 30),
+            "clean": ("#F4F5F7 #FFFFFF #111827 #6B7280 #15803D #FFFFFF #DC2626 #15803D #E5E7EB #C2410C", "Helvetica", 13, 14, 36),
         }
         for name, (colors, family, size, pad, row) in expected.items():
             with self.subTest(name=name):
@@ -56,10 +56,10 @@ class PresetTests(unittest.TestCase):
 
     def test_get_returns_a_copy(self):
         theme.get("dispatch")["BG"] = "#000000"
-        self.assertEqual(theme.PRESETS["dispatch"]["BG"], "#F6F1E7")
+        self.assertEqual(theme.PRESETS["dispatch"]["BG"], "#F1F4F8")
 
     def test_chart_colors_are_accent_and_danger(self):
-        self.assertEqual(theme.CHART_COLORS("dispatch"), ("#1F4E79", "#B42318"))
+        self.assertEqual(theme.CHART_COLORS("dispatch"), ("#1F5AA6", "#B42318"))
         self.assertEqual(theme.CHART_COLORS("night"), ("#F4A840", "#FF8A7A"))
         self.assertEqual(theme.CHART_COLORS("nope"), theme.CHART_COLORS("dispatch"))
 
@@ -131,7 +131,7 @@ class ContrastTests(unittest.TestCase):
 
     def test_brief_values_survive_derivation(self):
         # Derived on-background variants must not rewrite the presets themselves.
-        self.assertEqual(theme.PRESETS["dispatch"]["MUTED"], "#6B6F76")
+        self.assertEqual(theme.PRESETS["dispatch"]["MUTED"], "#5F6672")
         self.assertEqual(theme.PRESETS["clean"]["DANGER"], "#DC2626")
 
 
@@ -286,7 +286,7 @@ class ApplyTests(unittest.TestCase):
 
     def test_apply_unknown_falls_back_to_dispatch(self):
         theme.apply(self.root, "nope")
-        self.assertEqual(self.root.cget("background").upper(), "#F6F1E7")
+        self.assertEqual(self.root.cget("background").upper(), "#F1F4F8")
 
     def test_apply_resolves_family_against_installed_fonts(self):
         theme.apply(self.root, "bus")

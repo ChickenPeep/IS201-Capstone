@@ -21,39 +21,78 @@ BUTTON_KINDS = ("primary", "secondary", "danger")
 
 
 class Card(tk.Frame):
-    """A rounded SURFACE panel with a 1px border; put its contents in card.body."""
+    """A rounded panel; put its contents in card.body.
 
-    def __init__(self, parent: tk.Misc, padding: int = px(16), ground: str | None = None, **kwargs):
+    By default a SURFACE panel with a 1px border. fill paints it another color, and border=False drops the
+    line (a soft block inside another panel, never a card inside a card). hover=True darkens the border under
+    the pointer, for cards that open something. Selected: a 2px accent border and an accent bar down the left.
+    """
+
+    BAR = 4  # width of the selected card's accent bar
+
+    def __init__(self, parent: tk.Misc, padding: int = px(16), ground: str | None = None, fill: str | None = None,
+                 border: bool = True, hover: bool = False, outline: str | None = None, **kwargs):
         """Build the card; padding is the space from border to card.body (at least 4), ground the color behind it."""
         ground = ground or background_of(parent)
         super().__init__(parent, background=ground, **kwargs)
         self._selected = False
+        self._hover = False
+        self._fill = fill or colors()["surface"]
+        self._border = border
+        self._outline = outline  # a fixed border color (e.g. the accent on a recommended choice)
         self._canvas = tk.Canvas(self, background=ground, highlightthickness=0, borderwidth=0, width=1, height=1)
         self._canvas.place(x=0, y=0, relwidth=1, relheight=1)
         self._canvas.backdrop = True  # only paints the card behind its contents (parts.clean_cut looks past it)
-        self.body = tk.Frame(self, background=colors()["surface"])
+        self.body = tk.Frame(self, background=self._fill)
         inset = max(padding, px(4))
         self.body.pack(fill="both", expand=True, padx=inset, pady=inset)
         self._canvas.bind("<Configure>", self._redraw)
+        if hover:
+            self.bind("<Enter>", lambda _e: self._set_hover(True), add="+")
+            self.bind("<Leave>", self._leave, add="+")
 
     @property
     def border_color(self) -> str:
-        """Return the border color: ACCENT when selected, the quiet BORDER otherwise."""
-        return colors()["focus_border"] if self._selected else colors()["border"]
+        """Return the border color: ACCENT when selected, darker under the pointer, the quiet BORDER otherwise."""
+        if self._selected:
+            return colors()["focus_border"]
+        if self._hover:
+            return colors()["input_border"]
+        if self._outline:
+            return self._outline
+        return colors()["border"] if self._border else self._fill
 
     def set_selected(self, selected: bool) -> None:
-        """Show or hide the selected state (a 2px accent border)."""
+        """Show or hide the selected state (a 2px accent border and the accent bar)."""
         self._selected = bool(selected)
         self._redraw()
 
+    def _set_hover(self, hover: bool) -> None:
+        """Record whether the pointer is over the card and repaint."""
+        if hover != self._hover:
+            self._hover = hover
+            self._redraw()
+
+    def _leave(self, _event) -> None:
+        """Drop the hover only when the pointer really left (moving onto a child also sends Leave)."""
+        x, y = self.winfo_pointerxy()
+        inside = self.winfo_containing(x, y)
+        while inside is not None and inside is not self:
+            inside = inside.master
+        self._set_hover(inside is self)
+
     def _redraw(self, _event=None) -> None:
-        """Repaint the rounded surface to fill the card's current size."""
+        """Repaint the rounded panel to fill the card's current size."""
         canvas = self._canvas
         canvas.delete("all")
         width, height = canvas.winfo_width(), canvas.winfo_height()
         line = 2 if self._selected else 1
         box = stroke_box(0, 0, width, height, line)
-        draw_round(canvas, box, CARD_RADIUS - line / 2, colors()["surface"], self.border_color, line)
+        draw_round(canvas, box, CARD_RADIUS - line / 2, self._fill, self.border_color, line)
+        if self._selected and height > 4 * self.BAR:  # inner radius = outer radius - gap (concentric corners)
+            gap = line + 3
+            draw_round(canvas, (gap, gap + CARD_RADIUS - gap, gap + self.BAR, height - CARD_RADIUS),
+                       self.BAR / 2, colors()["focus_border"])
 
 
 # ---------------------------------------------------------------- Pill
@@ -306,9 +345,10 @@ class Button(tk.Canvas):
 class KpiTile(Card):
     """A Card showing one big number with a muted label under it."""
 
-    def __init__(self, parent: tk.Misc, value: str, label: str, padding: int = px(16), ground: str | None = None):
+    def __init__(self, parent: tk.Misc, value: str, label: str, padding: int = px(16), ground: str | None = None,
+                 border: bool = True, hover: bool = False):
         """Build the tile with its starting value and label."""
-        super().__init__(parent, padding=padding, ground=ground)
+        super().__init__(parent, padding=padding, ground=ground, border=border, hover=hover)
         c = colors()
         common = dict(background=c["surface"], anchor="w", justify="left", borderwidth=0,
                       highlightthickness=0, padx=0, pady=0)

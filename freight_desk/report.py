@@ -139,7 +139,9 @@ def summarize(store: Store) -> ReportSummary:
 
     fixes = pd.DataFrame(store.fixes(), columns=["code", "undone"])
     kept = fixes.loc[~fixes["undone"].astype(bool), "code"]
-    bookings = pd.DataFrame(store.bookings(), columns=["price", "benchmark", "entered_price"])
+    booking_rows = store.bookings()
+    bookings = pd.DataFrame(booking_rows, columns=["price", "benchmark", "entered_price"])
+    timelines = store.events_by_order()  # one query for the whole day, not one per booking
     with_entered = bookings.dropna(subset=["entered_price"])
 
     return ReportSummary(
@@ -155,11 +157,12 @@ def summarize(store: Store) -> ReportSummary:
         fixes_by_code={str(code): int(n) for code, n in kept.value_counts().items()},
         fixes_undone=int(fixes["undone"].astype(bool).sum()),
         price_error_caught=float((with_entered["entered_price"] - with_entered["price"]).abs().sum()),
-        cost_of_declines=float(sum(decline_cost(store, booking) for booking in store.bookings())),
+        cost_of_declines=float(sum(decline_cost(store, booking, timelines.get(booking["order_id"], []))
+                                   for booking in booking_rows)),
     )
 
 
-def decline_cost(store: Store, booking: dict) -> float:
+def decline_cost(store: Store, booking: dict, events: list[dict] | None = None) -> float:
     """Return what declines added to one booking: its price minus the first offered carrier's, never below 0.
 
     Only the timeline since the booking's last cancellation counts, so an earlier, cancelled round never adds
@@ -167,7 +170,8 @@ def decline_cost(store: Store, booking: dict) -> float:
     carried prices falls back to the PRICED benchmark (the cheapest eligible carrier). A decline that ends on a
     cheaper carrier costs 0, not a negative amount: a cost is never negative (Ruling 24).
     """
-    events = store.events(booking["order_id"])
+    if events is None:  # the order's timeline, unless the caller already read every timeline at once
+        events = store.events(booking["order_id"])
     since = max((i for i, e in enumerate(events) if e["kind"] == UNBOOKED), default=-1) + 1
     current = events[since:]
     if not any(e["kind"] == DECLINED for e in current):
@@ -325,8 +329,9 @@ def failure_counts(store: Store) -> list[dict]:
     set_aside: dict[str, int] = {}
     for fix in store.fixes(include_undone=False):
         fixed[fix["code"]] = fixed.get(fix["code"], 0) + 1
+    timelines = store.events_by_order()  # one query for the whole day, not one per order
     for order in store.orders():
-        events = store.events(order.order_id)
+        events = timelines.get(order.order_id, [])
         if order.status == BOOKED and order.order_id not in touched:
             if order.requested_ship_date is not None:
                 fixed["SCHOOL_CLOSED"] = fixed.get("SCHOOL_CLOSED", 0) + 1
