@@ -127,8 +127,8 @@ class ReportView(tk.Frame):
         if sig == self._chart_sig or self._chart_job is not None:
             return
         wait = CHART_EVERY_S - (time.monotonic() - self._chart_at)
-        if wait <= 0:
-            self._draw_chart()
+        if wait <= 0:  # right after the numbers are on screen, so the screen opens before the chart is drawn
+            self._chart_job = self.after(1, self._chart_later)
         else:
             self._chart_job = self.after(int(wait * 1000), self._chart_later)
 

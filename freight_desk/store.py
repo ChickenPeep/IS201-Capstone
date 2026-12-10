@@ -114,6 +114,15 @@ def _from_json(text: str | None) -> object:
     return None if text is None else json.loads(text)
 
 
+def _event(r) -> dict:
+    """Turn one events row into the dict the timeline uses."""
+    return {
+        "id": r["id"], "order_id": r["order_id"], "po_number": r["po_number"],
+        "at": datetime.fromisoformat(r["at"]), "kind": r["kind"], "message": r["message"],
+        "data": _from_json(r["data"]),
+    }
+
+
 class Store:
     """A sqlite database holding every order, its timeline and the coordinator's history."""
 
@@ -229,14 +238,14 @@ class Store:
     def events(self, order_id: str) -> list[dict]:
         """Return an order's timeline, oldest first."""
         rows = self._db.execute("SELECT * FROM events WHERE order_id = ? ORDER BY at, id", (order_id,))
-        return [
-            {
-                "id": r["id"], "order_id": r["order_id"], "po_number": r["po_number"],
-                "at": datetime.fromisoformat(r["at"]), "kind": r["kind"], "message": r["message"],
-                "data": _from_json(r["data"]),
-            }
-            for r in rows
-        ]
+        return [_event(r) for r in rows]
+
+    def events_by_order(self) -> dict[str, list[dict]]:
+        """Return every order's timeline in one query, oldest first, keyed by order id (for day-wide counts)."""
+        timelines: dict[str, list[dict]] = {}
+        for r in self._db.execute("SELECT * FROM events ORDER BY at, id"):
+            timelines.setdefault(r["order_id"], []).append(_event(r))
+        return timelines
 
     # ---- automatic fixes ----
 
