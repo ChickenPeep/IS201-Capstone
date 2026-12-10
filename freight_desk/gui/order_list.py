@@ -58,7 +58,7 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self._painted_width = 0
         self._on_view = None
         self.configure(yscrollcommand=self._view_changed)
-        self.bind("<Configure>", self._on_configure)
+        self.bind("<Configure>", self._resized)
         self.bind("<Motion>", self._on_motion)
         self.bind("<Leave>", lambda _e: self._set_hover(None))
         self.bind("<Button-1>", self._on_click)
@@ -76,6 +76,18 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self.people = dict(people or {})
         self.selected = selected if self.index_of(selected) is not None else None
         self.redraw()
+
+    def _resized(self, event=None) -> None:
+        """Keep the selected row in view (the list can shrink as the chips wrap), then repaint: everything when the
+        width changed (rows are laid out by width), else only the rows that came into view."""
+        index = self.index_of(self.selected)
+        if index is not None:
+            self._scroll_to(index)
+        width = event.width if event is not None else self.winfo_width()
+        if width != self._painted_width:
+            self.redraw()
+        else:
+            self._paint_visible()
 
     def index_of(self, order_id: str | None) -> int | None:
         """Return the row number of an order, or None."""
@@ -148,14 +160,6 @@ class OrderList(tk.Canvas, parts.ScrollTarget):
         self._paint_visible()
         if self._on_view is not None:
             self._on_view(first, last)
-
-    def _on_configure(self, event) -> None:
-        """On a resize, repaint only when the width changed (rows are laid out by width); a taller list just
-        shows more rows, which _paint_visible draws."""
-        if event.width != self._painted_width:
-            self.redraw()
-        else:
-            self._paint_visible()
 
     def _visible_rows(self) -> range:
         """Return the rows in view, plus one screenful above and below so a quick scroll never shows a gap."""

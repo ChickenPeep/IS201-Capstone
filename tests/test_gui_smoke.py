@@ -124,7 +124,7 @@ class WindowSmokeTests(unittest.TestCase):
             self._pump()
             self.assertEqual(self.window.current, name)
         self.assertGreater(len(self.window.orders.list.orders), 0)
-        self.assertIsNotNone(self.window.report.canvas)
+        self.assertTrue(self.window.report.chart.rows or self.window.report.chart.message)
 
     def test_the_change_log_shows_who_changed_what_without_opening_an_order(self):
         from freight_desk.gui import changes_tab
@@ -155,7 +155,11 @@ class WindowSmokeTests(unittest.TestCase):
         view._pick_filter(1)  # Automatic
         self.assertTrue(all(r["auto"] for r in view.rows))
         view._pick_filter(0)
-        view.open(po)
+        self._pump()
+        words = [w for w in view.row_frames[0].winfo_children()[-1].winfo_children()[0].winfo_children()]
+        self.assertEqual(words[0].cget("text"), fmt.po_label(po), "the PO leads the row, in the link color")
+        target = view.row_frames[0].winfo_children()[-1].winfo_children()[1]  # what changed
+        target.event_generate("<ButtonRelease-1>", x=2, y=2)  # a click anywhere on the row opens its PO
         self._pump()
         self.assertEqual((self.window.current, self.window.orders.selected), ("orders", po))
 
@@ -183,6 +187,24 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(actor.initials("Gabriel Torres"), "GT")
         self.desk.act(po, {"action": "hold"})
         self.assertEqual(fmt.status_pill("HELD", True), ("On hold", "held"), "only a booked order reads Fixed")
+
+    def test_by_people_finds_the_orders_a_person_worked_on_latest_first(self):
+        from freight_desk.gui import orders_tab
+        first, second = self._queue_one("9900077"), self._queue_one("9900078")
+        for _ in range(3):
+            self.window.demo_tick()
+        self.desk.act(first, {"action": "hold"})
+        self.desk.act(second, {"action": "hold"})
+        self.window.show("orders")
+        orders = self.window.orders
+        index = [name for name, _ in orders_tab.FILTERS].index("By people")
+        self.assertEqual(index, 1, "right after All, one click away")
+        orders.chips.select(index)
+        orders._pick_filter(index)
+        self._pump()
+        self.assertEqual([o.order_id for o in orders.list.orders], [second, first], "the latest change comes first")
+        self.assertEqual(orders.chips.counts[index], 2)
+        self.assertIn("latest change first", orders.count_label.cget("text"))
 
     def test_the_change_log_marks_an_undone_fix(self):
         self.desk.engine.ingest([make_order(po_number="9900500", ship_date=date(2026, 7, 30), due_date=None)])
@@ -256,39 +278,35 @@ class WindowSmokeTests(unittest.TestCase):
         self.assertEqual(parts.clean_cut(holder, offset + 110, minimum=1), offset + 110)  # already between rows
 
     def test_the_report_page_ends_between_chart_rows(self):
-        self.root.geometry("1280x800")
-        for _ in range(16):
-            self.window.demo_tick()
+        self.root.geometry("1100x700")
         self.window.show("report")
         self._pump(0.3)
         report = self.window.report
-        report._draw_chart()
+        chart = report.chart
+        chart.set_rows([(f"Problem {n}", 30 - n, n % 3) for n in range(24)])  # more rows than the window holds
         self._pump(0.3)
-        widget = report.canvas.get_tk_widget()
         cut = int(report.page.canvas.cget("height"))
-        offset = widget.winfo_rooty() - report.page.inner.winfo_rooty()
-        self.assertTrue(widget.spans)
-        self.assertGreater(cut, offset + 200, "the chart itself stays in view, cut between its rows")
-        for top, bottom in widget.spans:
+        offset = chart.winfo_rooty() - report.page.inner.winfo_rooty()
+        self.assertLess(cut, offset + chart.winfo_reqheight(), "the window is too short for the whole chart")
+        self.assertGreater(cut, offset + chart.spans[1][1], "the chart's first rows stay in view")
+        for top, bottom in chart.spans:
             with self.subTest(row=(top, bottom)):
                 self.assertFalse(offset + top < cut < offset + bottom, "a chart row is sliced by the scroll edge")
 
-    def test_the_report_chart_keeps_its_size_with_windows_text_scaling(self):
-        # app.py pins tk scaling to 1.0 on Windows; matplotlib's canvas used to rescale to that and shrink to 1px.
+    def test_the_report_chart_is_whole_and_inside_its_card_with_windows_text_scaling(self):
+        # The old matplotlib chart shrank to 1px when tk scaling was pinned on Windows; this one is drawn by Tk.
         self.root.geometry("1280x800")
         scaling = self.root.tk.call("tk", "scaling")
         self.root.tk.call("tk", "scaling", 1.0)
         try:
             for _ in range(16):
                 self.window.demo_tick()
-            with mock.patch("matplotlib.backends._backend_tk.sys.platform", "win32"):
-                self.window.show("report")
-                self._pump(0.3)
-                self.window.report._draw_chart()
-                self._pump(0.3)
-            canvas = self.window.report.canvas
-            self.assertEqual(canvas.figure.dpi, 100)
-            self.assertGreater(canvas.get_tk_widget().winfo_height(), 200, "the chart is drawn at full height")
+            self.window.show("report")
+            self._pump(0.3)
+            chart = self.window.report.chart
+            self.assertGreaterEqual(chart.winfo_height(), chart.spans[-1][1], "every row has room")
+            for box in chart.bar_boxes:
+                self.assertLessEqual(box[2], chart.winfo_width(), "a bar runs past the card")
         finally:
             self.root.tk.call("tk", "scaling", scaling)
 
@@ -353,7 +371,7 @@ class WindowSmokeTests(unittest.TestCase):
     def test_filter_chips_move_under_the_search_box_rather_than_run_off_the_edge(self):
         orders = self.window.orders
         self.window.show("orders")
-        for size, below in (("1280x800", False), ("1100x700", True), ("1280x800", False)):
+        for size, below in (("1600x900", False), ("1100x700", True), ("1600x900", False)):
             self.root.geometry(size)
             self._pump(0.3)
             with self.subTest(size=size):

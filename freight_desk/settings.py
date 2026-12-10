@@ -29,7 +29,7 @@ class Settings:
     due_days_before_school: int = 3
     tick_minutes: int = 15
     inbox_poll_seconds: int = 3
-    coordinator_name: str = "Coordinator"
+    coordinator_name: str = "Jordan Reyes"
     default_day: str = "summer_rush_day"
     theme: str = "dispatch"
 
