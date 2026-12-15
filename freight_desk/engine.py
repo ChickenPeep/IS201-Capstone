@@ -12,7 +12,7 @@ from datetime import date, datetime
 from typing import Protocol
 
 from freight_desk import rules
-from freight_desk.carriers import NO_CAPACITY, NO_CARRIER, NO_CARRIER_UNDER_CAP, Responses, RoundResult, book_round, eligible_quotes
+from freight_desk.carriers import NO_CAPACITY, NO_CARRIER, NO_CARRIER_UNDER_CAP, Responses, RoundResult, book_round, eligible_quotes, first_offer
 from freight_desk.cleanup import clean_order
 from freight_desk.intake import REQUIRED_COLUMNS, parse_field, parse_weight
 from freight_desk.models import BOOKED, CANCELLED, DROPPED, HELD, NEEDS_YOU, NEW, READY, Fix, Order, Quote
@@ -384,15 +384,20 @@ class Engine:
 
     def _priced_both_ways(self, order: Order, suggestion: Fix | None) -> list[dict]:
         """Return the cheapest option as ordered and, when there is a suggestion, with it applied."""
-        options = [self._cheapest_option(order, AS_ORDERED)]
+        options = [self._likely_option(order, AS_ORDERED)]
         if suggestion is not None:
             changed = copy.deepcopy(order)
             rules.apply_fix(changed, suggestion)
-            options.append(self._cheapest_option(changed, SUGGESTED_ADDRESS))
+            options.append(self._likely_option(changed, SUGGESTED_ADDRESS))
         return options
 
-    def _cheapest_option(self, order: Order, label: str) -> dict:
-        """Price the order with every eligible carrier and return the cheapest as an option, or an unpriced one."""
+    def _likely_option(self, order: Order, label: str) -> dict:
+        """Price the order the way booking will book it and return that as an option, or an unpriced one.
+
+        Booking offers the best-scored carrier under the cap first (price, on-time record, lane experience),
+        not always the cheapest, so the price shown is that carrier's: the price the coordinator will see booked.
+        A carrier that already declined this order is left out, as booking would skip past it.
+        """
         try:
             quotes, _ = eligible_quotes(order, self._context(), self.store)
         except ValueError:
@@ -404,7 +409,12 @@ class Engine:
                 "above_cap": False, "note": "No carrier can take it this way",
             }
         cheapest = min(quotes, key=lambda q: (q.price, q.carrier_id))
-        return self._option(cheapest, label)
+        likely = first_offer(quotes, order, self._context(), self._declined_carriers(order.order_id)) or cheapest
+        option = self._option(likely, label)
+        if likely is not cheapest and likely.price != cheapest.price:
+            option["note"] = (f"{self._carrier_name(likely.carrier_id)} is offered first for its on-time record and route experience; "
+                              f"the cheapest is {self._carrier_name(cheapest.carrier_id)} at {_money(cheapest.price)}")
+        return option
 
     def _option(self, q: Quote, label: str | None = None, cap: float | None = None) -> dict:
         """Turn a quote into a JSON-safe option the coordinator can pick (dates as ISO text)."""

@@ -346,6 +346,36 @@ class WindowSmokeTests(unittest.TestCase):
         self._pump()
         self.assertEqual(self.window.queue.empty_title.cget("text"), "Nothing needs you right now")
 
+    def test_the_top_card_stays_selected_while_orders_due_sooner_arrive(self):
+        later = self._queue_one("9900078")  # due Jul 28
+        self.assertEqual(self.window.queue.selected, later)
+        sooner = make_order(po_number="9900079", ship_date=date(2026, 7, 30), due_date=date(2026, 7, 27),
+                            customer_id="C053", school_name="Willowquist Middle School",
+                            street="8710 LAKESHORE RD", city="MARSHFIELD", zip="54449", sku="SCI-400",
+                            pallets=5, weight_lb=2882.0)
+        self.desk.engine.ingest([sooner])  # arrives later in the day but is due sooner, so it goes on top
+        self.desk.engine.tick()
+        self.window.refresh()
+        self._pump()
+        queue = self.window.queue
+        self.assertEqual(queue.order_ids[0], "9900079")
+        self.assertEqual(queue.selected, "9900079")
+        self.assertEqual(queue.list.canvas.yview()[0], 0.0)  # and the list shows it, scrolled to the top
+
+    def test_a_card_the_coordinator_picked_stays_selected_when_others_arrive(self):
+        first = self._queue_one("9900078")
+        self.window.queue.select(first, focus_list=True)  # as a click does
+        self._queue_one("9900080")
+        sooner = make_order(po_number="9900079", ship_date=date(2026, 7, 30), due_date=date(2026, 7, 27),
+                            customer_id="C053", school_name="Willowquist Middle School",
+                            street="8710 LAKESHORE RD", city="MARSHFIELD", zip="54449", sku="SCI-400",
+                            pallets=5, weight_lb=2882.0)
+        self.desk.engine.ingest([sooner])
+        self.desk.engine.tick()
+        self.window.refresh()
+        self._pump()
+        self.assertEqual(self.window.queue.selected, first)
+
     def test_an_option_runs_on_a_queued_order_and_the_next_is_selected(self):
         order_id = self._queue_one()
         queue = self.window.queue

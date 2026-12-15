@@ -37,6 +37,7 @@ class QueueView(tk.Frame):
         self.flow: parts.Flow | None = None
         self._panel_sig = None
         self._prefer_index = 0
+        self._picked = False  # True once the coordinator picks a card; until then the top card stays selected
         self._built = False
         self._pinned = True  # choices pinned under the facts; False on a short window, where the whole panel scrolls
         self._choices: tk.Frame | None = None  # what holds the choices: the footer, or a frame under the facts
@@ -183,7 +184,10 @@ class QueueView(tk.Frame):
         self.count_label.configure(text=f"{len(ids)} {'order' if len(ids) == 1 else 'orders'} · soonest due first"
                                    if ids else "")
         self._show_empty(not ids)
-        if self.selected not in by_id:
+        if ids and not self._picked and self.selected != ids[0]:  # an order due sooner arrived on top
+            self.select(ids[0])
+            self.list.to_top()  # the new top card is still sliding open, so show the top rather than measure it
+        elif self.selected not in by_id:
             self.selected = None
             if ids:
                 self.select(ids[min(self._prefer_index, len(ids) - 1)])
@@ -197,7 +201,7 @@ class QueueView(tk.Frame):
         for entry in self.cards.values():
             entry["wrapper"].destroy()
         self.cards, self.order_ids = {}, []
-        self.selected, self._prefer_index, self._built = None, 0, False
+        self.selected, self._prefer_index, self._built, self._picked = None, 0, False, False
         self._clear_panel()
 
     # ---------------------------------------------------------------- selection and the panel
@@ -206,6 +210,8 @@ class QueueView(tk.Frame):
         """Select a card and show its decision panel."""
         if self.selected in self.cards and self.selected != order_id:
             self.cards[self.selected]["card"].set_selected(False)
+        if focus_list:  # a click or an arrow key: the coordinator's own pick, kept as orders arrive
+            self._picked = True
         if order_id != self.selected:
             self._pinned = True  # each order starts pinned; _fit_panel unpins it if its choices leave too little room
         self.selected = order_id
@@ -368,8 +374,9 @@ class QueueView(tk.Frame):
     def _after_action(self, after) -> None:
         """Confirm the decision with a toast, close the card if the order left the queue, and select the next one."""
         self.gate.hold()
+        self._picked = True  # they are working down the list: keep the next card, don't jump back to the top
         text, kind = fmt.outcome_toast(after, self.window.desk.carrier_name(after.carrier_id))
-        self.window.toast.show(text, kind)
+        self.window.toast.show(text + self.window.desk.price_note, kind)
         self._panel_sig = None
         self.window.refresh()
         self.focus_list()

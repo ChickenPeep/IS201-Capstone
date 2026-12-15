@@ -240,5 +240,62 @@ class DeskTests(unittest.TestCase):
         self.assertTrue(self.desk.carrier_name(after.carrier_id))
 
 
+class PriceShownIsPriceBookedTests(unittest.TestCase):
+    """The price on an address choice is the price that choice books (PO 4600115 showed $932.55, booked $964.94)."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        settings = dataclasses.replace(load_settings(REPO / "data" / "reference" / "settings.json"),
+                                       default_day="summer_rush_day")
+        self.desk = Desk(temp_paths(self.folder), settings)
+        while self.desk.demo_tick() is not None:
+            pass
+
+    def tearDown(self):
+        self.desk.close()
+        shutil.rmtree(self.folder)
+
+    def _shown(self, order, label):
+        return next(o["price"] for o in order.options if o["label"] == label)
+
+    def test_po_4600115_books_at_the_price_its_card_shows(self):
+        order = self.desk.store.get_order("4600115")
+        self.assertEqual(order.status, NEEDS_YOU)
+        shown = self._shown(order, "As ordered")
+        book = next(o for o in self.desk.engine.options_for(order.order_id) if o["action"] == "confirm")
+        self.assertIn(f"${shown:,.2f}", book["label"])
+        after = self.desk.act(order.order_id, book)
+        self.assertEqual(after.status, BOOKED)
+        self.assertAlmostEqual(after.price, shown, places=2)
+        self.assertEqual(self.desk.price_note, "")
+
+    def test_every_address_choice_books_at_its_shown_price_or_says_why(self):
+        queued = [o for o in self.desk.store.orders(NEEDS_YOU) if any(p.get("label") == "As ordered" for p in o.options)]
+        self.assertGreaterEqual(len(queued), 3)
+        for order in queued:
+            choice = next(o for o in self.desk.engine.options_for(order.order_id) if o.get("primary"))
+            label = {"confirm": "As ordered", "accept_suggestion": "Suggested address"}.get(choice["action"])
+            if label is None:
+                continue
+            shown = self._shown(order, label)
+            after = self.desk.act(order.order_id, choice)
+            with self.subTest(po=order.po_number):
+                if after.status == BOOKED and shown is not None and abs(after.price - shown) >= 0.005:
+                    self.assertIn("shown", self.desk.price_note)  # a decline is the only way to differ, and it says so
+
+    def test_a_decline_after_the_card_was_shown_is_explained(self):
+        order = self.desk.store.get_order("4600115")
+        shown = next(o for o in order.options if o["label"] == "As ordered")
+        refuses = shown["carrier_id"]
+        real = self.desk.engine.responses
+        self.desk.engine.responses = mock.Mock(responds=lambda po, carrier: "decline" if carrier == refuses
+                                               else real.responds(po, carrier))
+        book = next(o for o in self.desk.engine.options_for(order.order_id) if o["action"] == "confirm")
+        after = self.desk.act(order.order_id, book)
+        self.assertEqual(after.status, BOOKED)
+        self.assertNotEqual(after.carrier_id, refuses)
+        self.assertIn(f"Not the ${shown['price']:,.2f} shown: {self.desk.carrier_name(refuses)} declined",
+                      self.desk.price_note)
+
 if __name__ == "__main__":
     unittest.main()
