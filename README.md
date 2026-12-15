@@ -173,7 +173,7 @@ The window has four looks. Set `"theme"` in `data/reference/settings.json` to `d
 light), `night` (dark), `bus` (wide, easy-to-read font) or `clean` (minimal), then reopen the app.
 Every other business number (price cap, weight limits, matching thresholds) lives in the same file.
 
-![The Night look](docs/screenshots/look-night.png)
+![The Report screen in the Night look](docs/screenshots/night-report.png)
 
 ## Project layout
 
@@ -198,11 +198,11 @@ part of the repository.
 
 - [`docs/testing-evidence.md`](docs/testing-evidence.md): written by the test suite on every run. A
   table of what was tested, expected vs actual, and pass or fail for the three scenarios.
-- [`docs/screenshots/`](docs/screenshots/): every screen at two window sizes and in all four looks,
-  with the design review notes.
+- [`docs/screenshots/`](docs/screenshots/): the latest screenshots of the window, with the design
+  review notes.
 - [`docs/sample-output/`](docs/sample-output/): one real report from `summer_rush_day`.
 
-![The All orders screen: an order's automatic fix, its evidence, Undo, and its timeline](docs/screenshots/1280-orders-timeline.png)
+![The All orders screen: an order a person fixed, who did it, and its timeline](docs/screenshots/1280-orders-fixed.png)
 
 ## Design
 

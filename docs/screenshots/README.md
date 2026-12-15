@@ -1,36 +1,25 @@
 # Freight Desk screenshots and the UX review
 
-Every screen of the window, shot from a temporary copy of the app after `summer_rush_day` ran to 5:00 PM
-(198 orders, 188 handled on their own, 10 need you). Nothing here touched the real `freight_desk.db` or
-`data/inbox`.
+The ten latest screenshots of the window, shot from a temporary copy of the app after `summer_rush_day` ran
+to 5:00 PM. Nothing here touched the real `freight_desk.db` or `data/inbox`. Older shots (every state at
+1280×800 and 1920×1080, and the four looks side by side) were removed to keep the folder small; they are
+still in the git history.
 
-- `1280-*.png` and `1920-*.png`: each state at 1280×800 and 1920×1080, in the Dispatch look.
-- `look-dispatch.png`, `look-night.png`, `look-bus.png`, `look-clean.png`: the Needs you screen in each of
-  the four looks, for Gabriel to pick from. `settings.json` stays on `dispatch` until he answers.
-- `night-report.png`, `bus-report.png`: the Report screen in the dark look and in the wide-font look.
+| File | What it shows |
+|---|---|
+| `1280-queue-new-destination.png` | Needs you: a school shipping somewhere new, the suggested address and both prices as tiles |
+| `1280-orders-auto.png` | All orders: an order the tool fixed and booked on its own |
+| `1280-orders-fixed.png` | All orders: an order a person fixed, marked with who did it, and its timeline |
+| `1280-orders-who.png` | All orders: the initials of the person who acted, beside the status |
+| `1280-orders-by-people.png` | All orders: the By people filter, latest change first |
+| `1280-change-log.png` | Change log: every change, automatic or by a person, newest first |
+| `1280-report.png`, `1920-report.png` | Report: today's numbers and the outcomes chart at two window sizes |
+| `night-report.png`, `bus-report.png` | Report in the dark look and in the wide-font look |
 
 The chart inside the window is drawn by the window itself (`gui/chart.py`) in the look's font and colors:
 blue for fixed automatically, the Needs you orange for set aside. Bars grow in, and pointing at a row says
 who handled it. The chart Save report writes (seaborn) has the same design, always on white, so it prints and
-pastes into documents cleanly. The `report` shots were retaken after this redesign.
-
-| File | What it shows |
-|---|---|
-| `queue-new-destination` | A school shipping somewhere new: the suggested address and both prices as tiles |
-| `queue-no-carrier` | Every carrier under the cap declined: six carriers as rows, the honest pick on top |
-| `queue-school-closed` | The school is closed past the due date: three carriers as tiles |
-| `queue-weight-pallets` | Weight and pallets disagree: no price yet, so Edit a field is the main choice |
-| `queue-duplicate` | Duplicate PO: this copy next to the first copy, field by field |
-| `queue-deadline` | No carrier can make the due date |
-| `edit-dialog-error` | Edit a field, with a refused value explained under the box |
-| `over-cap-confirm` | The one question asked before booking over the cap |
-| `toast-after-hold` | The quiet confirmation after the coordinator's own action |
-| `inbox-banner` | A file in the inbox that isn't a CSV: a plain banner, not a popup |
-| `orders-timeline` | All orders: an order's facts, its automatic fix with Undo, and its timeline |
-| `orders-after-undo` | The same order after Undo: back in Needs you, the fix marked Undone |
-| `orders-search` | Searching by carrier name |
-| `report` | Today's numbers and the outcomes chart |
-| `queue-empty` | Nothing needs you |
+pastes into documents cleanly.
 
 ## How the screens were scored
 
