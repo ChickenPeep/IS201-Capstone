@@ -81,6 +81,7 @@ class Desk:
         self.ref = ref or load_reference(paths.reference)
         self.store = Store(paths.db)
         self.day_errors: list[str] = []
+        self.price_note = ""  # why the latest action booked at another price than its card showed
         self._unmovable: set[str] = set()  # inbox files whose failed move was already reported
         fresh = not self.store.orders()
         name = self.store.get_meta("day_name") or self.settings.default_day
@@ -264,16 +265,33 @@ class Desk:
         action = option["action"]
         if action not in SIMPLE_ACTIONS:
             raise ValueError("That choice needs more from you first")
+        before = self.store.get_order(order_id)
+        declined_before = self.declined_carriers(order_id)
         getattr(self.engine, action)(order_id, **option.get("args", {}))
-        return self.store.get_order(order_id)
+        after = self.store.get_order(order_id)
+        self.price_note = self._price_note(before, after, action, declined_before)
+        return after
+
+    def _price_note(self, before: Order | None, after: Order, action: str, declined_before: set[str]) -> str:
+        """Say why a booking's price isn't the one its card showed ("" when it is, or nothing was booked)."""
+        wanted = {"confirm": "As ordered", "accept_suggestion": "Suggested address"}.get(action)
+        shown = next((o.get("price") for o in (before.options if before else []) if wanted and o.get("label") == wanted),
+                     None)
+        if after.status != BOOKED or shown is None or after.price is None or abs(after.price - shown) < 0.005:
+            return ""
+        said_no = [self.carrier_name(c) for c in sorted(self.declined_carriers(after.order_id) - declined_before)]
+        why = f"{', '.join(said_no)} declined" if said_no else "the prices changed since it was shown"
+        return f". Not the ${shown:,.2f} shown: {why}"
 
     def edit(self, order_id: str, field: str, raw: str) -> Order:
         """Change one field of the order from typed text and return the order as it now stands."""
+        self.price_note = ""
         self.engine.edit_field(order_id, field, raw)
         return self.store.get_order(order_id)
 
     def undo(self, order_id: str, fix_id: int) -> Order:
         """Undo one automatic fix on the order and return the order as it now stands."""
+        self.price_note = ""
         self.engine.undo_fix(order_id, fix_id)
         return self.store.get_order(order_id)
 

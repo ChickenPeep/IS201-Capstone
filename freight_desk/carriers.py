@@ -156,6 +156,17 @@ def _no_quote_reason(excluded: dict[str, str]) -> str:
     return NO_CARRIER
 
 
+def first_offer(quotes: list[Quote], order: Order, ctx: Context, skip: set[str] | frozenset = frozenset()) -> Quote | None:
+    """Return the quote a booking round offers first (best score under the cap), leaving out carriers in skip.
+
+    This is what booking will most likely book, so it is the price to show before the coordinator decides.
+    """
+    if not quotes:
+        return None
+    cap = min(q.price for q in quotes) * (1 + ctx.settings.price_cap_pct / 100)
+    return next((q for _, q in score_quotes(quotes, order, ctx) if q.price <= cap and q.carrier_id not in skip), None)
+
+
 def _book_one(order: Order, ctx: Context, capacity: Capacity, responses: Responses) -> RoundResult:
     """Offer the order to its carriers best score first, under the price cap, until one accepts."""
     quotes, excluded, schedule_only = _screen(order, ctx, capacity)

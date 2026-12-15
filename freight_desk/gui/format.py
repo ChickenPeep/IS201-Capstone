@@ -295,8 +295,8 @@ def price_cards(order: Order, declined: set[str] | None = None) -> list[dict]:
             option.get("label"))  # an address choice names the place it ships to: that is the decision
         detail = [address_text(where["street"], where["city"], "", "").rstrip(", ")] if isinstance(where, dict) \
             and where.get("street") else []
-        address_choice = bool(detail)  # the same carrier either way: the place and the date are what differ
-        if not address_choice and option.get("carrier_name") and option.get("carrier_name") != option.get("label"):
+        address_choice = bool(detail)  # the place is the decision; the carrier says who the price is from
+        if option.get("carrier_name") and option.get("carrier_name") != option.get("label"):
             detail.append(option["carrier_name"])
         if option.get("delivery_date"):
             detail.append(f"arrives {short_date(date.fromisoformat(option['delivery_date']))}")
