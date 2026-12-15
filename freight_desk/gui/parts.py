@@ -208,13 +208,20 @@ class ScrollFrame(tk.Frame):
         self._edges = [rule(self.canvas), rule(self.canvas)] if edges else []
         self.inner.bind("<Configure>", self._fit)
         self.canvas.bind("<Configure>", self._fit)
+        self.canvas.bind("<Map>", self._fit)  # a scroll asked for before the area was shown happens now
         self._bar_shown = False
+        self._pending: tuple | None = None  # (widget, margin) to scroll into view once the area is laid out
 
     def _fit(self, _event=None) -> None:
         """Keep the contents as wide as the area and the scroll range as tall as the contents."""
         self.canvas.itemconfigure(self._window, width=self.canvas.winfo_width())
         self.canvas.configure(scrollregion=(0, 0, self.canvas.winfo_width(), self.inner.winfo_reqheight()))
         self._show_bar(self.inner.winfo_reqheight() > self.canvas.winfo_height() + 1)
+        pending = self._pending
+        if pending is not None and self.canvas.winfo_height() > 1 and self.canvas.winfo_ismapped():
+            self._pending = None
+            if pending[0].winfo_exists():
+                self.canvas.after_idle(lambda: pending[0].winfo_exists() and self.scroll_into_view(*pending))
 
     def _show_bar(self, show: bool) -> None:
         """Record whether the contents overflow (the bar draws its thumb only then); back to the top when they fit."""
@@ -240,8 +247,15 @@ class ScrollFrame(tk.Frame):
             self.canvas.yview_scroll(units, "units")
 
     def scroll_into_view(self, widget: tk.Misc, margin: int = 2 * SPACE) -> None:
-        """Scroll so a widget inside the area is fully visible, with a little of its neighbour showing past it."""
+        """Scroll so a widget inside the area is fully visible, with a little of its neighbour showing past it.
+
+        Before the area has its real size (the window is still being built, or the screen is hidden), the view is
+        one pixel tall and every widget looks out of view, so the area waits and scrolls once it is laid out."""
         self.update_idletasks()
+        if self.canvas.winfo_height() <= 1 or not self.canvas.winfo_ismapped():
+            self._pending = (widget, margin)
+            return
+        self._pending = None
         total = max(1, self.inner.winfo_reqheight())
         top = widget.winfo_rooty() - self.inner.winfo_rooty()
         bottom = top + widget.winfo_height()

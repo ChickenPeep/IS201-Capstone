@@ -151,12 +151,15 @@ class MainWindow:
                 lines[-1] = joined
         self.status_label.configure(text="\n".join(lines))
 
-    def _toast_spot(self) -> tuple[int, int]:
-        """Return where a toast sits: right-aligned in the screen's title row, where there is nothing to click."""
-        head = self.views[self.current].head
+    def _toast_spot(self) -> tuple[int, int, int]:
+        """Return where a toast sits: right-aligned in the screen's title row, where there is nothing to click,
+        and the lowest edge it may reach (the top of the work under the title row)."""
+        view, top = self.views[self.current], self.root.winfo_rooty()
+        head, slaves = view.head, view.pack_slaves()
         right = self.column.winfo_rootx() - self.root.winfo_rootx() + self.column.winfo_width()
-        middle = head.winfo_rooty() - self.root.winfo_rooty() + head.winfo_height() // 2
-        return right, middle
+        below = (slaves[slaves.index(head) + 1].winfo_rooty() if head in slaves[:-1]
+                 else head.winfo_rooty() + head.winfo_height())
+        return right, head.winfo_rooty() - top + head.winfo_height() // 2, below - top
 
     def _fit_column(self, event) -> None:
         """Center the content column, never wider than MAX_CONTENT, with a gutter on each side."""
@@ -284,7 +287,8 @@ class MainWindow:
 
     def import_file(self, path: str | None = None) -> None:
         """Bring in an order file the coordinator picks (problems go to the banner)."""
-        path = path or filedialog.askopenfilename(parent=self.root, title="Import an order file",
+        path = path or filedialog.askopenfilename(parent=self.root, title="Import an order file",  # in the samples
+                                                  initialdir=str(self.desk.paths.samples),
                                                   filetypes=[("Order files", "*.csv"), ("All files", "*")])
         if not path:
             return

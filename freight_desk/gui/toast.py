@@ -46,6 +46,7 @@ class Toast:
         self._ground = ""
         self._target = (0, 0, 0, 0)
         self._fading: list[tuple[int, str, str]] = []  # (item, option, final color) that the fade blends in
+        self._text_height = 0  # the message's height, from the last _measure
 
     def show(self, text: str, kind: str = "ok") -> None:
         """Show text as a banner (kind ok, info or danger), replacing any banner already showing."""
@@ -57,7 +58,11 @@ class Toast:
         self._open_canvas()
         width, height = self._measure(text)
         if self.anchor is not None:
-            right, middle = self.anchor()
+            right, middle, *rest = self.anchor()
+            if rest:  # a lowest edge the banner must stay above (the work under a title row): trim the padding
+                room = round(2 * (rest[0] - middle))  # to fit, as long as the message keeps a little air around it
+                if self._text_height + px(8) <= room < height:
+                    height = room
             x, y = round(right - width), round(middle - height / 2)
         else:
             x = self.root.winfo_width() - self.MARGIN - width
@@ -157,7 +162,8 @@ class Toast:
         probe = self.window.create_text(0, 0, text=text, anchor="nw", font=theme.font("body"), width=self.MAX_TEXT)
         _left, _top, right, text_height = self.window.bbox(probe)
         self.window.delete(probe)
-        width = self.PAD + self.DOT + self.GLYPH_GAP + right + self.PAD
+        self._text_height = text_height
+        width =self.PAD + self.DOT + self.GLYPH_GAP + right + self.PAD
         grid = px(8)
         height = max(px(48), math.ceil((text_height + 2 * self.PAD_Y) / grid) * grid)
         return int(width), int(height)
