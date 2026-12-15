@@ -68,6 +68,32 @@ class KeyGateTests(unittest.TestCase):
         self.assertTrue(gate.allow())
 
 
+class ScrollBeforeShownTests(unittest.TestCase):
+    def test_scrolling_to_the_first_row_before_the_window_shows_keeps_it_in_view(self):
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f"no display: {error}")
+        self.addCleanup(root.destroy)
+        root.withdraw()  # as app.py builds the window: hidden until it is the right size
+        area = parts.ScrollFrame(root)
+        area.pack(fill="both", expand=True)
+        rows = [tk.Frame(area.inner, height=100, width=200) for _ in range(12)]
+        for row in rows:
+            row.pack(fill="x")
+        area.scroll_into_view(rows[0])  # the queue selects its first card while the window is still hidden
+        root.geometry("300x400")
+        try:
+            root.attributes("-alpha", 0.0)
+        except tk.TclError:
+            pass
+        root.deiconify()
+        end = time.monotonic() + 0.3
+        while time.monotonic() < end:
+            root.update()
+        self.assertEqual(area.canvas.yview()[0], 0.0, "the first row is at the top, not scrolled past")
+
+
 class WindowSmokeTests(unittest.TestCase):
     def setUp(self):
         try:
@@ -222,7 +248,10 @@ class WindowSmokeTests(unittest.TestCase):
 
     def test_a_narrow_status_line_breaks_only_between_its_parts(self):
         self.window._status_text = "198 orders · 188 handled on their own · 10 need you"
-        self.window._fit_status(260)
+        # Narrower than the compact line in this screen's font (fonts measure differently on Windows and Mac).
+        font = self.window.status_label.cget("font")
+        compact = int(self.root.tk.call("font", "measure", font, "198 orders · 188 on their own · 10 need you"))
+        self.window._fit_status(compact * 2 // 3)
         lines = self.window.status_label.cget("text").split("\n")
         self.assertGreater(len(lines), 1)
         self.assertEqual(" ".join(lines), "198 orders · 188 on their own · 10 need you")  # compact, then broken
